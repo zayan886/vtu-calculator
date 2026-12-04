@@ -1,0 +1,13 @@
+{
+  "name": "vtu-calculator",
+  "version": "1.0.0",
+  "description": "VTU 2022 Scheme SGPA, CGPA & Attendance Margin Calculator with live VTU Results & Revaluation/Makeup extraction",
+  "main": "local-server.js",
+  "scripts": {
+    "start": "node local-server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

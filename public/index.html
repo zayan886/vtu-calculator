@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VTU 2022 Scheme | SGPA, CGPA & Attendance Calculator</title>
+    <link rel="stylesheet" href="/style.css" />
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>VTU 2022 Utility Hub</h1>
+            <p>SGPA, CGPA &amp; 85% Attendance Buffer Calculator</p>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <nav class="tabs">
+            <button class="tab-btn active" data-tab="sgpa-tab" data-route="/sgpa">SGPA Calculator</button>
+            <button class="tab-btn" data-tab="cgpa-tab" data-route="/cgpa">CGPA Calculator</button>
+            <button class="tab-btn" data-tab="attendance-tab" data-route="/attendance">Attendance Margin</button>
+        </nav>
+
+        <!-- TAB 1: SGPA CALCULATOR -->
+        <section id="sgpa-tab" class="tab-content active">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Semester SGPA (2022 Scheme)</h2>
+                    <div class="header-actions">
+                        <button id="toggle-extractor" class="btn-accent small">Extract VTU Results</button>
+                        <button id="reset-sgpa" class="btn-secondary small">Reset</button>
+                    </div>
+                </div>
+
+                <!-- VTU Results Direct Fetcher Panel -->
+                <div id="vtu-extractor" class="extractor-box hidden">
+                    <div class="extractor-header">
+                        <div>
+                            <strong>Fetch Directly from VTU Results</strong>
+                            <p class="extractor-sub">Select an exam portal from <code>results.vtu.ac.in</code>, enter your USN &amp; CAPTCHA, and marks will auto-fill.</p>
+                        </div>
+                        <button id="close-extractor" class="btn-remove" title="Close">&times;</button>
+                    </div>
+
+                    <div class="direct-fetch-grid">
+                        <div class="preset-field full-span">
+                            <label for="vtu-exam-select">Exam Portal (Live from VTU)</label>
+                            <div class="inline-row">
+                                <select id="vtu-exam-select">
+                                    <option value="">Click "Load Exams" or open panel...</option>
+                                </select>
+                                <button id="refresh-exams-btn" class="btn-secondary small" type="button">Reload</button>
+                            </div>
+                        </div>
+
+                        <div class="preset-field">
+                            <label for="vtu-usn-input">USN</label>
+                            <input type="text" id="vtu-usn-input" maxlength="10" placeholder="e.g., 1XX22CS042" autocomplete="off" />
+                        </div>
+
+                        <div class="preset-field">
+                            <label for="vtu-captcha-input">Enter CAPTCHA</label>
+                            <input type="text" id="vtu-captcha-input" maxlength="8" placeholder="6-char code" autocomplete="off" />
+                        </div>
+
+                        <div class="captcha-row full-span">
+                            <div class="captcha-img-wrap">
+                                <img id="vtu-captcha-img" alt="VTU CAPTCHA" class="hidden" />
+                                <span id="vtu-captcha-placeholder" class="captcha-placeholder">Select an exam to load CAPTCHA</span>
+                            </div>
+                            <button id="refresh-captcha-btn" class="btn-secondary small" type="button">New CAPTCHA</button>
+                            <button id="fetch-vtu-btn" class="btn-primary small" type="button">Fetch Result</button>
+                        </div>
+
+                        <label class="merge-check-row full-span">
+                            <input type="checkbox" id="vtu-merge-rv" />
+                            <span>Merge into existing subjects as <strong>Revaluation / Makeup</strong> marks (auto-enabled for RV &amp; Makeup portals)</span>
+                        </label>
+                        <label class="merge-check-row full-span sub-check">
+                            <input type="checkbox" id="vtu-only-existing" checked />
+                            <span>Only update matching subjects in this semester (don't add extra subjects from other semesters)</span>
+                        </label>
+                    </div>
+
+                    <div id="extractor-status" class="extractor-status hidden"></div>
+
+                    <details class="fallback-details">
+                        <summary>Or paste copied text / upload saved .HTML from results.vtu.ac.in</summary>
+                        <textarea id="vtu-raw-input" rows="3" placeholder="Paste VTU result page text or HTML here..."></textarea>
+                        <div class="extractor-actions">
+                            <label class="btn-secondary small file-upload-btn">
+                                Upload .HTML / .TXT
+                                <input type="file" id="vtu-file-input" accept=".html,.htm,.txt" hidden />
+                            </label>
+                            <button id="load-sample-vtu" class="btn-secondary small" type="button">Load Sample</button>
+                            <button id="parse-vtu-btn" class="btn-primary small" type="button">Extract &amp; Fill Marks</button>
+                        </div>
+                    </details>
+                </div>
+
+                <!-- Stream & Semester Preset Selector -->
+                <div class="preset-bar">
+                    <div class="preset-field">
+                        <label for="stream-select">Stream / Branch</label>
+                        <select id="stream-select">
+                            <option value="cse">CSE / ISE / AI&amp;ML / DS</option>
+                            <option value="ece">ECE / EEE / Allied</option>
+                            <option value="me">Mechanical / Allied</option>
+                            <option value="cv">Civil / Allied</option>
+                        </select>
+                    </div>
+                    <div class="preset-field">
+                        <label for="semester-select">Semester (Loads Subjects)</label>
+                        <select id="semester-select">
+                            <option value="custom">Custom / Saved</option>
+                            <option value="1-phy">Sem 1 — Physics Cycle</option>
+                            <option value="1-che">Sem 1 — Chemistry Cycle</option>
+                            <option value="2-phy">Sem 2 — Physics Cycle</option>
+                            <option value="2-che">Sem 2 — Chemistry Cycle</option>
+                            <option value="3">Semester 3</option>
+                            <option value="4">Semester 4</option>
+                            <option value="5">Semester 5</option>
+                            <option value="6">Semester 6</option>
+                            <option value="7">Semester 7</option>
+                            <option value="8">Semester 8</option>
+                        </select>
+                    </div>
+                </div>
+
+                <p class="marks-hint">Select your semester above, pick subjects by code, or slide/type your marks (0–100).</p>
+
+                <div id="top-fail-alert" class="top-fail-alert hidden" role="alert">
+                    <div class="top-fail-content">
+                        <span class="top-fail-icon">&#9888;&#65039;</span>
+                        <div>
+                            <strong id="top-fail-title">Failed Subject(s) Detected</strong>
+                            <p id="top-fail-desc"></p>
+                        </div>
+                    </div>
+                    <button id="top-auto-update-failed-btn" class="btn-danger-glow small" type="button">Update via RV / Makeup &rarr;</button>
+                </div>
+
+                <div class="quick-fill-bar">
+                    <span class="quick-fill-label">Quick What-If:</span>
+                    <button class="chip-btn" data-fill="90" type="button">All 90 (O)</button>
+                    <button class="chip-btn" data-fill="80" type="button">All 80 (A+)</button>
+                    <button class="chip-btn" data-fill="70" type="button">All 70 (A)</button>
+                    <button class="chip-btn danger-chip" data-fill="" type="button">Clear Marks</button>
+                    <button id="toggle-rv-mode" class="chip-btn rv-toggle-btn" type="button" title="Add Revaluation or Makeup marks — best of Original &amp; RV/Makeup counts toward SGPA">+ RV / Makeup Marks</button>
+                </div>
+
+                <datalist id="vtu-code-list"></datalist>
+
+                <div class="table-header">
+                    <span>Subject (Code / Name)</span>
+                    <span>Credits</span>
+                    <span>Marks (0–100)</span>
+                    <span>Grade</span>
+                    <span></span>
+                </div>
+
+                <div id="subject-list"></div>
+
+                <div class="actions">
+                    <button id="open-subject-drawer" class="btn-accent" type="button">+ Pick Subject by Code</button>
+                    <button id="add-subject" class="btn-secondary" type="button">+ Blank Row</button>
+                    <button id="calc-sgpa" class="btn-primary" type="button">Calculate SGPA</button>
+                </div>
+
+                <div id="sgpa-result" class="result-box hidden">
+                    <div id="student-meta-banner" class="student-meta-banner hidden"></div>
+
+                    <div class="result-hero">
+                        <div class="gauge-wrap">
+                            <svg class="gauge-svg" viewBox="0 0 120 120">
+                                <circle class="gauge-track" cx="60" cy="60" r="50" />
+                                <circle class="gauge-fill" id="sgpa-gauge-fill" cx="60" cy="60" r="50" />
+                            </svg>
+                            <div class="gauge-center">
+                                <span class="gauge-value" id="sgpa-value">0.00</span>
+                                <span class="gauge-label">SGPA</span>
+                            </div>
+                        </div>
+
+                        <div class="result-stats-col">
+                            <div class="result-status-row">
+                                <span id="sgpa-result-badge" class="badge safe">PASS</span>
+                                <span id="sgpa-class-label" class="class-pill">First Class with Distinction</span>
+                            </div>
+                            <div class="result-grid stats-4">
+                                <div class="stat">
+                                    <span class="label">Percentage</span>
+                                    <span class="value" id="sgpa-percent">0.0%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="label">Total Marks</span>
+                                    <span class="value" id="sgpa-total-marks">0 / 0</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="label">Credits Earned</span>
+                                    <span class="value" id="sgpa-credits">0</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="label">Subjects Passed</span>
+                                    <span class="value" id="sgpa-passed-count">0 / 0</span>
+                                </div>
+                            </div>
+                            <div id="grade-breakdown" class="grade-breakdown"></div>
+                        </div>
+                    </div>
+                    <div id="failed-update-banner" class="failed-update-banner hidden">
+                        <span id="failed-subjects-text"></span>
+                        <button id="auto-update-failed-btn" class="btn-accent small" type="button">Update Failed via RV / Makeup &uarr;</button>
+                    </div>
+                    <div class="result-footer-actions">
+                        <button id="save-to-cgpa" class="btn-secondary small" type="button">Save Semester to CGPA &rarr;</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: CGPA CALCULATOR -->
+        <section id="cgpa-tab" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Cumulative CGPA</h2>
+                    <button id="reset-cgpa" class="btn-secondary small">Reset</button>
+                </div>
+
+                <div class="cgpa-header">
+                    <span>Semester</span>
+                    <span>SGPA</span>
+                    <span>Total Credits</span>
+                    <span></span>
+                </div>
+
+                <div id="semester-list"></div>
+
+                <div class="actions">
+                    <button id="add-semester" class="btn-secondary">+ Add Semester</button>
+                    <button id="calc-cgpa" class="btn-primary">Calculate CGPA</button>
+                </div>
+
+                <div id="cgpa-result" class="result-box hidden">
+                    <div class="result-hero">
+                        <div class="gauge-wrap">
+                            <svg class="gauge-svg" viewBox="0 0 120 120">
+                                <circle class="gauge-track" cx="60" cy="60" r="50" />
+                                <circle class="gauge-fill" id="cgpa-gauge-fill" cx="60" cy="60" r="50" />
+                            </svg>
+                            <div class="gauge-center">
+                                <span class="gauge-value" id="cgpa-value">0.00</span>
+                                <span class="gauge-label">CGPA</span>
+                            </div>
+                        </div>
+                        <div class="result-stats-col">
+                            <div class="result-grid compact">
+                                <div class="stat">
+                                    <span class="label">Equivalent %</span>
+                                    <span class="value" id="cgpa-percent">0.0%</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="label">Earned Credits</span>
+                                    <span class="value" id="cgpa-credits">0</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: ATTENDANCE MARGIN CALCULATOR -->
+        <section id="attendance-tab" class="tab-content">
+            <div class="card">
+                <h2>Attendance Buffer Calculator</h2>
+                <p class="subtext">Check how many classes you can safely skip or need to attend for VTU's 85% rule (and
+                    75% medical condonation limit).</p>
+
+                <div class="input-group">
+                    <label for="classes-attended">Classes Attended</label>
+                    <input type="number" id="classes-attended" min="0" placeholder="e.g., 34" />
+                </div>
+
+                <div class="input-group">
+                    <label for="classes-total">Total Classes Conducted</label>
+                    <input type="number" id="classes-total" min="1" placeholder="e.g., 40" />
+                </div>
+
+                <div class="att-quick-actions">
+                    <button id="calc-attendance" class="btn-primary" type="button">Check Margin</button>
+                    <button id="att-plus-attended" class="btn-secondary" type="button" title="Simulate attending 1 more class">+1 Attended</button>
+                    <button id="att-plus-missed" class="btn-secondary" type="button" title="Simulate missing 1 class">+1 Missed</button>
+                </div>
+
+                <div id="attendance-result" class="result-box hidden">
+                    <div class="attendance-summary">
+                        <span class="label">Current Attendance</span>
+                        <span class="big-percent" id="current-att-percent">0%</span>
+                        <span class="badge" id="att-badge">Safe</span>
+                    </div>
+                    <div class="att-bar-wrap">
+                        <div class="att-bar-track">
+                            <div class="att-bar-fill" id="att-bar-fill"></div>
+                            <div class="att-marker" style="left: 75%;" title="75% Medical Minimum"><span>75%</span></div>
+                            <div class="att-marker" style="left: 85%;" title="85% VTU Standard"><span>85%</span></div>
+                        </div>
+                    </div>
+                    <div class="margin-details">
+                        <p id="margin-85"></p>
+                        <p id="margin-75"></p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <footer>
+            <p>Built for VTU 2022 Scheme Engineering Students &bull; Auto-saves locally</p>
+        </footer>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Slide-in Subject Picker Drawer -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+    <aside id="subject-drawer" class="subject-drawer" aria-hidden="true">
+        <div class="drawer-header">
+            <div>
+                <h3>Choose Subject by Code</h3>
+                <p class="drawer-sub">Click any VTU 2022 subject to add it with exact credits</p>
+            </div>
+            <button id="close-subject-drawer" class="btn-remove" title="Close">&times;</button>
+        </div>
+        <div class="drawer-controls">
+            <input type="text" id="drawer-search" placeholder="Search code or name (e.g., BCS301, BCS306A, BMAT)..." autocomplete="off" />
+            <div class="drawer-filters" id="drawer-filters">
+                <button class="filter-chip active" data-sem="all" type="button">All</button>
+                <button class="filter-chip" data-sem="Sem 1" type="button">Sem 1</button>
+                <button class="filter-chip" data-sem="Sem 2" type="button">Sem 2</button>
+                <button class="filter-chip" data-sem="Sem 3" type="button">Sem 3</button>
+                <button class="filter-chip" data-sem="Sem 4" type="button">Sem 4</button>
+                <button class="filter-chip" data-sem="Sem 5" type="button">Sem 5</button>
+                <button class="filter-chip" data-sem="Sem 6" type="button">Sem 6</button>
+                <button class="filter-chip" data-sem="Sem 7" type="button">Sem 7</button>
+                <button class="filter-chip" data-sem="Sem 8" type="button">Sem 8</button>
+            </div>
+        </div>
+        <div id="drawer-subject-list" class="drawer-list"></div>
+    </aside>
+
+    <script src="/vtu-data.js"></script>
+    <script src="/script.js"></script>
+</body>
+
+</html>

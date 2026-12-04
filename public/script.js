@@ -1,0 +1,1376 @@
+// --- TAB NAVIGATION & URL ROUTING (/sgpa, /cgpa, /attendance) ---
+const ROUTE_TO_TAB = {
+    "/": "sgpa-tab",
+    "/sgpa": "sgpa-tab",
+    "/cgpa": "cgpa-tab",
+    "/attendance": "attendance-tab"
+};
+
+const TAB_TITLES = {
+    "sgpa-tab": "SGPA Calculator | VTU 2022 Utility Hub",
+    "cgpa-tab": "CGPA Calculator | VTU 2022 Utility Hub",
+    "attendance-tab": "Attendance Margin | VTU 2022 Utility Hub"
+};
+
+function activateTab(tabId, pushUrl = true) {
+    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    const panel = document.getElementById(tabId);
+    if (!btn || !panel) return;
+
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
+
+    btn.classList.add("active");
+    panel.classList.add("active");
+    document.title = TAB_TITLES[tabId] || "VTU 2022 Utility Hub";
+
+    if (pushUrl && btn.dataset.route && window.location.pathname !== btn.dataset.route) {
+        history.pushState({ tabId }, "", btn.dataset.route);
+    }
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab, true));
+});
+
+window.addEventListener("popstate", () => {
+    const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    activateTab(ROUTE_TO_TAB[path] || "sgpa-tab", false);
+});
+
+(() => {
+    const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    const initialTab = ROUTE_TO_TAB[path] || "sgpa-tab";
+    activateTab(initialTab, false);
+    if (path === "/") {
+        history.replaceState({ tabId: initialTab }, "", "/sgpa");
+    }
+})();
+
+// --- VTU 2022 SCHEME GRADING LOGIC ---
+function getGradeInfo(marks) {
+    if (marks >= 90) return { grade: "O", points: 10 };
+    if (marks >= 80) return { grade: "A+", points: 9 };
+    if (marks >= 70) return { grade: "A", points: 8 };
+    if (marks >= 60) return { grade: "B+", points: 7 };
+    if (marks >= 55) return { grade: "B", points: 6 };
+    if (marks >= 50) return { grade: "C", points: 5 };
+    if (marks >= 40) return { grade: "P", points: 4 };
+    return { grade: "F", points: 0 };
+}
+
+// --- SGPA CALCULATOR ---
+const subjectList = document.getElementById("subject-list");
+const streamSelect = document.getElementById("stream-select");
+const semesterSelect = document.getElementById("semester-select");
+
+const defaultSubjects = getSemesterSubjects("3", "cse");
+
+function getEffectiveMarks(row) {
+    const origVal = parseFloat(row.querySelector(".sub-marks").value);
+    const rvInput = row.querySelector(".sub-rv-marks");
+    const rvVal = rvInput ? parseFloat(rvInput.value) : NaN;
+
+    const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
+    const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+
+    if (hasOrig && hasRv) {
+        const origFailed = /^(F|A|W|X|NE)$/i.test(row.dataset.vtuResult || "") || origVal < 40;
+        const rvPassed =
+            row.dataset.rvResult === "P" ||
+            (!row.dataset.rvResult && rvVal > origVal && rvVal >= 40);
+        // In VTU, passing in RV/Makeup supersedes an original Fail even if total is <= original
+        if (origFailed && rvPassed) return rvVal;
+        return Math.max(origVal, rvVal);
+    }
+    if (hasRv) return rvVal;
+    if (hasOrig) return origVal;
+    return NaN;
+}
+
+function getEffectiveVtuCode(row) {
+    const origVal = parseFloat(row.querySelector(".sub-marks").value);
+    const rvInput = row.querySelector(".sub-rv-marks");
+    const rvVal = rvInput ? parseFloat(rvInput.value) : NaN;
+    const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
+    const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+
+    if (hasRv) {
+        if (row.dataset.rvResult) return row.dataset.rvResult;
+        const origFailed = /^(F|A|W|X|NE)$/i.test(row.dataset.vtuResult || "") || (hasOrig && origVal < 40);
+        // Only treat manual RV entry as pass if it improved over original and is >= 40
+        if (origFailed && (!hasOrig || rvVal > origVal) && rvVal >= 40) return "P";
+        if (origFailed) return row.dataset.vtuResult || "F";
+        if (!hasOrig || rvVal >= origVal) return "";
+    }
+    return row.dataset.vtuResult || "";
+}
+
+function formatResultStatus(code, marks) {
+    const c = (code || "").toUpperCase();
+    if (c === "F") return { code: "F", label: "FAIL", isPass: false };
+    if (c === "A") return { code: "A", label: "ABSENT", isPass: false };
+    if (c === "W") return { code: "W", label: "WITHHELD", isPass: false };
+    if (c === "X" || c === "NE") return { code: c, label: "NE", isPass: false };
+    if (c === "P") return { code: "P", label: "PASS", isPass: true };
+    if (!isNaN(marks)) {
+        return marks >= 40 ? { code: "P", label: "PASS", isPass: true } : { code: "F", label: "FAIL", isPass: false };
+    }
+    return null;
+}
+
+function addSubjectRow(name = "", credits = 3, marks = "", options = {}) {
+    const row = document.createElement("div");
+    row.className = "row";
+    if (options.inferred) row.classList.add("inferred-row");
+    if (options.rvMarks !== undefined && options.rvMarks !== "") row.classList.add("has-rv");
+    if (options.vtuResult) row.dataset.vtuResult = options.vtuResult.toUpperCase();
+    if (options.rvResult) row.dataset.rvResult = options.rvResult.toUpperCase();
+    if (options.cie !== undefined && options.cie !== "") row.dataset.cie = options.cie;
+    if (options.see !== undefined && options.see !== "") row.dataset.see = options.see;
+
+    const hasCieSee = (options.cie !== undefined && options.cie !== "") || (options.see !== undefined && options.see !== "");
+    const cieSeeText = hasCieSee
+        ? `CIE: ${options.cie ?? "-"} • SEE: ${options.see ?? "-"}`
+        : "";
+
+    row.innerHTML = `
+    <div class="sub-name-cell">
+      <input type="text" class="sub-name" list="vtu-code-list" placeholder="Pick or search code (e.g. BCS301)" />
+      <span class="sub-attrs ${hasCieSee ? "" : "hidden"}">${cieSeeText}</span>
+    </div>
+    <input type="number" class="sub-credits" min="0" max="15" step="0.5" title="${options.inferred ? "Inferred credits — verify if elective" : "Credits"}" />
+    <div class="marks-cell">
+      <input type="number" class="sub-marks" min="0" max="100" placeholder="0-100" />
+      <input type="range" class="sub-marks-slider" min="0" max="100" value="0" aria-label="Marks slider" />
+      <div class="rv-wrap">
+        <input type="number" class="sub-rv-marks" min="0" max="100" placeholder="RV / Makeup" title="Revaluation or Makeup marks (best of Original &amp; RV/Makeup is used)" />
+        <span class="rv-badge hidden"></span>
+      </div>
+    </div>
+    <div class="grade-cell">
+      <span class="grade-pill">-</span>
+      <span class="status-pill hidden">-</span>
+    </div>
+    <button class="btn-remove" title="Remove">&times;</button>
+  `;
+
+    const nameInput = row.querySelector(".sub-name");
+    const creditsInput = row.querySelector(".sub-credits");
+    const marksInput = row.querySelector(".sub-marks");
+    const marksSlider = row.querySelector(".sub-marks-slider");
+    const rvInput = row.querySelector(".sub-rv-marks");
+    const rvBadge = row.querySelector(".rv-badge");
+    const gradePill = row.querySelector(".grade-pill");
+    const statusPill = row.querySelector(".status-pill");
+
+    nameInput.value = name;
+    creditsInput.value = credits;
+    marksInput.value = marks;
+    rvInput.value = options.rvMarks || "";
+    marksSlider.value = marks !== "" && !isNaN(parseFloat(marks)) ? marks : 0;
+
+    const applyGradeAndStatus = () => {
+        const origVal = parseFloat(marksInput.value);
+        const rvVal = parseFloat(rvInput.value);
+        const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
+        const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+        const effective = getEffectiveMarks(row);
+
+        if (!isNaN(effective)) {
+            const vtuCode = getEffectiveVtuCode(row);
+            const status = formatResultStatus(vtuCode, effective);
+            const info = status && !status.isPass ? { grade: "F", points: 0 } : getGradeInfo(effective);
+
+            gradePill.textContent = `${info.grade} (${info.points})`;
+            gradePill.classList.toggle("fail", info.points === 0);
+            row.dataset.grade = info.grade;
+
+            if (status) {
+                statusPill.textContent = status.label;
+                statusPill.className = `status-pill ${status.isPass ? "pass" : "fail"}`;
+            }
+        } else {
+            gradePill.textContent = "-";
+            gradePill.classList.remove("fail");
+            statusPill.className = "status-pill hidden";
+            delete row.dataset.grade;
+        }
+    };
+
+    const updateRow = (clearVtuStatus = false) => {
+        if (clearVtuStatus) delete row.dataset.vtuResult;
+        const origVal = parseFloat(marksInput.value);
+        const rvVal = parseFloat(rvInput.value);
+        const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
+        const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+
+        row.classList.toggle("has-rv", hasRv);
+        if (hasOrig) marksSlider.value = origVal;
+
+        if (hasRv && hasOrig) {
+            rvBadge.classList.remove("hidden");
+            rvBadge.textContent = rvVal > origVal ? `RV +${Math.round((rvVal - origVal) * 10) / 10}` : "Orig kept";
+        } else if (hasRv) {
+            rvBadge.classList.remove("hidden");
+            rvBadge.textContent = "RV";
+        } else {
+            rvBadge.classList.add("hidden");
+        }
+
+        applyGradeAndStatus();
+        saveSGPAState();
+        calculateSGPA(true);
+    };
+
+    marksInput.addEventListener("input", () => updateRow(true));
+    rvInput.addEventListener("input", () => {
+        delete row.dataset.rvResult;
+        updateRow(false);
+    });
+    marksSlider.addEventListener("input", () => {
+        marksInput.value = marksSlider.value;
+        updateRow(true);
+    });
+    marksInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            const allMarks = Array.from(document.querySelectorAll("#subject-list .sub-marks"));
+            const idx = allMarks.indexOf(marksInput);
+            if (idx >= 0 && idx < allMarks.length - 1) {
+                allMarks[idx + 1].focus();
+                allMarks[idx + 1].select();
+            } else {
+                calculateSGPA(false);
+            }
+        }
+    });
+
+    creditsInput.addEventListener("input", () => {
+        row.classList.remove("inferred-row");
+        saveSGPAState();
+        calculateSGPA(true);
+    });
+    nameInput.addEventListener("input", () => {
+        const val = nameInput.value.trim();
+        const catalogMatch = ALL_SUBJECTS_CATALOG.find(
+            (s) => `${s.code} - ${s.name}`.toLowerCase() === val.toLowerCase() || s.code.toLowerCase() === val.toLowerCase()
+        );
+        if (catalogMatch) {
+            nameInput.value = `${catalogMatch.code} - ${catalogMatch.name}`;
+            creditsInput.value = catalogMatch.credits;
+            row.classList.remove("inferred-row");
+            calculateSGPA(true);
+        }
+        saveSGPAState();
+    });
+
+    row.querySelector(".btn-remove").addEventListener("click", () => {
+        row.remove();
+        saveSGPAState();
+        calculateSGPA(true);
+        renderDrawerSubjects();
+    });
+
+    subjectList.appendChild(row);
+    if ((marks !== "" && !isNaN(parseFloat(marks))) || (options.rvMarks !== undefined && options.rvMarks !== "")) {
+        const origVal = parseFloat(marks);
+        const rvVal = parseFloat(options.rvMarks);
+        const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
+        const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+
+        if (hasRv && hasOrig) {
+            rvBadge.classList.remove("hidden");
+            rvBadge.textContent = rvVal > origVal ? `RV +${Math.round((rvVal - origVal) * 10) / 10}` : "Orig kept";
+        } else if (hasRv) {
+            rvBadge.classList.remove("hidden");
+            rvBadge.textContent = "RV";
+        }
+
+        const effective = getEffectiveMarks(row);
+        if (!isNaN(effective)) {
+            const vtuCode = getEffectiveVtuCode(row);
+            const status = formatResultStatus(vtuCode, effective);
+            const info = status && !status.isPass ? { grade: "F", points: 0 } : getGradeInfo(effective);
+
+            gradePill.textContent = `${info.grade} (${info.points})`;
+            gradePill.classList.toggle("fail", info.points === 0);
+            row.dataset.grade = info.grade;
+
+            if (status) {
+                statusPill.textContent = status.label;
+                statusPill.className = `status-pill ${status.isPass ? "pass" : "fail"}`;
+            }
+        }
+    }
+}
+
+let toastTimer = null;
+function showToast(msg) {
+    const toast = document.getElementById("toast");
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.add("hidden"), 2400);
+}
+
+function updateGauge(circleId, gpaValue) {
+    const circle = document.getElementById(circleId);
+    if (!circle) return;
+    const circumference = 314.16;
+    const ratio = Math.max(0, Math.min(1, gpaValue / 10));
+    circle.style.strokeDashoffset = (circumference * (1 - ratio)).toFixed(2);
+    circle.style.stroke =
+        gpaValue >= 8.5 ? "#10b981" :
+        gpaValue >= 7.0 ? "#6366f1" :
+        gpaValue >= 5.5 ? "#f59e0b" : "#ef4444";
+}
+
+function saveSGPAState() {
+    const data = [];
+    document.querySelectorAll("#subject-list .row").forEach((row) => {
+        data.push({
+            name: row.querySelector(".sub-name").value,
+            credits: row.querySelector(".sub-credits").value,
+            marks: row.querySelector(".sub-marks").value,
+            rvMarks: row.querySelector(".sub-rv-marks")?.value || "",
+            cie: row.dataset.cie || "",
+            see: row.dataset.see || "",
+            vtuResult: row.dataset.vtuResult || "",
+            rvResult: row.dataset.rvResult || ""
+        });
+    });
+    localStorage.setItem("vtu_sgpa_rows", JSON.stringify(data));
+    localStorage.setItem("vtu_stream", streamSelect.value);
+    localStorage.setItem("vtu_semester", semesterSelect.value);
+}
+
+function loadSemesterPreset(semKey, streamKey, focusFirstMarks = true) {
+    if (semKey === "custom") return;
+    const subjects = getSemesterSubjects(semKey, streamKey);
+    if (!subjects.length) return;
+
+    subjectList.innerHTML = "";
+    localStorage.removeItem("vtu_student_meta");
+    renderStudentMetaBanner();
+    subjects.forEach((sub) => {
+        addSubjectRow(`${sub.code} - ${sub.name}`, sub.credits, "");
+    });
+    document.getElementById("sgpa-result").classList.add("hidden");
+    saveSGPAState();
+
+    if (focusFirstMarks) {
+        const firstMarks = subjectList.querySelector(".sub-marks");
+        if (firstMarks) firstMarks.focus();
+    }
+}
+
+function loadSGPAState() {
+    const savedStream = localStorage.getItem("vtu_stream");
+    const savedSem = localStorage.getItem("vtu_semester");
+    if (savedStream && VTU_STREAMS[savedStream]) streamSelect.value = savedStream;
+    if (savedSem) semesterSelect.value = savedSem;
+
+    const saved = JSON.parse(localStorage.getItem("vtu_sgpa_rows"));
+    subjectList.innerHTML = "";
+    const rows = saved && saved.length
+        ? saved
+        : defaultSubjects.map((s) => ({ name: `${s.code} - ${s.name}`, credits: s.credits, marks: "" }));
+
+    if ((!saved || !saved.length) && semesterSelect.value === "custom") {
+        semesterSelect.value = "3";
+    }
+
+    rows.forEach((item) =>
+        addSubjectRow(item.name, item.credits, item.marks, {
+            rvMarks: item.rvMarks || "",
+            cie: item.cie || "",
+            see: item.see || "",
+            vtuResult: item.vtuResult || "",
+            rvResult: item.rvResult || ""
+        })
+    );
+    renderStudentMetaBanner();
+    calculateSGPA(true);
+}
+
+streamSelect.addEventListener("change", () => {
+    if (semesterSelect.value !== "custom") {
+        loadSemesterPreset(semesterSelect.value, streamSelect.value, true);
+    } else {
+        saveSGPAState();
+    }
+});
+
+semesterSelect.addEventListener("change", () => {
+    if (semesterSelect.value !== "custom") {
+        loadSemesterPreset(semesterSelect.value, streamSelect.value, true);
+    } else {
+        saveSGPAState();
+    }
+});
+
+document.getElementById("add-subject").addEventListener("click", () => {
+    addSubjectRow(`Subject ${subjectList.children.length + 1}`, 3, "");
+    saveSGPAState();
+});
+
+document.getElementById("reset-sgpa").addEventListener("click", () => {
+    localStorage.removeItem("vtu_sgpa_rows");
+    if (semesterSelect.value !== "custom") {
+        loadSemesterPreset(semesterSelect.value, streamSelect.value, false);
+    } else {
+        semesterSelect.value = "3";
+        loadSemesterPreset("3", streamSelect.value, false);
+    }
+    document.getElementById("sgpa-result").classList.add("hidden");
+});
+
+function renderStudentMetaBanner() {
+    const banner = document.getElementById("student-meta-banner");
+    if (!banner) return;
+    const meta = JSON.parse(localStorage.getItem("vtu_student_meta") || "null");
+    if (!meta || (!meta.usn && !meta.name && !meta.semester)) {
+        banner.classList.add("hidden");
+        return;
+    }
+    const parts = [
+        meta.name ? `<strong>${meta.name}</strong>` : null,
+        meta.usn ? `<span>USN: <code>${meta.usn}</code></span>` : null,
+        meta.semester ? `<span>Semester ${meta.semester}</span>` : null
+    ].filter(Boolean);
+    banner.innerHTML = parts.join(" &bull; ");
+    banner.classList.remove("hidden");
+}
+
+function getVtuClassLabel(sgpa, failedCount) {
+    if (failedCount > 0 || sgpa < 4) return "Fail / Backlog";
+    if (sgpa >= 7.75) return "First Class with Distinction (FCD)";
+    if (sgpa >= 6.75) return "First Class (FC)";
+    if (sgpa >= 5.75) return "Second Class (SC)";
+    return "Pass Class";
+}
+
+function calculateSGPA(silent = false) {
+    let totalCredits = 0;
+    let earnedCredits = 0;
+    let weightedPoints = 0;
+    let totalMarks = 0;
+    let subjectCount = 0;
+    let passedCount = 0;
+    let failedCount = 0;
+    const failedCodes = [];
+    const gradeCounts = {};
+
+    document.querySelectorAll("#subject-list .row").forEach((row) => {
+        const credits = parseFloat(row.querySelector(".sub-credits").value);
+        const marks = getEffectiveMarks(row);
+
+        if (!isNaN(marks) && marks >= 0 && marks <= 100) {
+            subjectCount++;
+            totalMarks += marks;
+
+            const vtuCode = getEffectiveVtuCode(row);
+            const status = formatResultStatus(vtuCode, marks);
+            const isPass = status ? status.isPass : marks >= 40;
+
+            if (isPass) {
+                passedCount++;
+            } else {
+                failedCount++;
+                const codeMatch = row.querySelector(".sub-name").value.trim().match(/^([A-Z0-9]+)/i);
+                if (codeMatch) failedCodes.push(codeMatch[1].toUpperCase());
+            }
+
+            const { grade, points } = isPass ? getGradeInfo(marks) : { grade: "F", points: 0 };
+            gradeCounts[grade] = (gradeCounts[grade] || 0) + 1;
+
+            if (!isNaN(credits) && credits > 0) {
+                totalCredits += credits;
+                if (isPass) earnedCredits += credits;
+                weightedPoints += credits * points;
+            }
+        }
+    });
+
+    if (totalCredits === 0 && subjectCount === 0) {
+        if (!silent) {
+            alert("Please enter valid credits and marks (0–100) for at least one subject.");
+        } else {
+            document.getElementById("sgpa-result").classList.add("hidden");
+        }
+        return null;
+    }
+
+    const sgpa = totalCredits > 0 ? weightedPoints / totalCredits : 0;
+    const percentage = sgpa * 10; // VTU 2022 Scheme conversion formula
+
+    document.getElementById("sgpa-value").textContent = sgpa.toFixed(2);
+    document.getElementById("sgpa-percent").textContent = `${percentage.toFixed(1)}%`;
+    document.getElementById("sgpa-credits").textContent =
+        earnedCredits !== totalCredits ? `${earnedCredits} / ${totalCredits}` : `${totalCredits}`;
+
+    const totalMarksEl = document.getElementById("sgpa-total-marks");
+    if (totalMarksEl) totalMarksEl.textContent = `${Math.round(totalMarks)} / ${subjectCount * 100}`;
+
+    const passedEl = document.getElementById("sgpa-passed-count");
+    if (passedEl) passedEl.textContent = `${passedCount} / ${subjectCount}`;
+
+    const resultBadge = document.getElementById("sgpa-result-badge");
+    if (resultBadge) {
+        resultBadge.className = `badge ${failedCount === 0 ? "safe" : "danger"}`;
+        resultBadge.textContent = failedCount === 0 ? "PASS" : `FAIL (${failedCount} Backlog${failedCount > 1 ? "s" : ""})`;
+    }
+
+    const classEl = document.getElementById("sgpa-class-label");
+    if (classEl) classEl.textContent = getVtuClassLabel(sgpa, failedCount);
+
+    updateGauge("sgpa-gauge-fill", sgpa);
+
+    const breakdownEl = document.getElementById("grade-breakdown");
+    if (breakdownEl) {
+        const order = ["O", "A+", "A", "B+", "B", "C", "P", "F"];
+        breakdownEl.innerHTML = order
+            .filter((g) => gradeCounts[g])
+            .map((g) => `<span class="grade-chip">${g}: ${gradeCounts[g]}</span>`)
+            .join("");
+    }
+
+    const failedBanner = document.getElementById("failed-update-banner");
+    const failedText = document.getElementById("failed-subjects-text");
+    const topFailAlert = document.getElementById("top-fail-alert");
+    const topFailTitle = document.getElementById("top-fail-title");
+    const topFailDesc = document.getElementById("top-fail-desc");
+
+    if (failedCount > 0) {
+        const listStr = failedCodes.length ? ` (${failedCodes.join(", ")})` : "";
+        const msg = `${failedCount} Failed Subject${failedCount > 1 ? "s" : ""}${listStr}`;
+        if (failedBanner && failedText) {
+            failedText.textContent = `${msg} — update with Revaluation / Makeup`;
+            failedBanner.classList.remove("hidden");
+        }
+        if (topFailAlert && topFailTitle && topFailDesc) {
+            topFailTitle.textContent = `${failedCount} Failed Subject${failedCount > 1 ? "s" : ""} / Backlog${failedCount > 1 ? "s" : ""}`;
+            topFailDesc.textContent = failedCodes.length
+                ? `Failed in: ${failedCodes.join(", ")}. Fetch Revaluation or Makeup results to update automatically.`
+                : "Fetch Revaluation or Makeup results to update automatically.";
+            topFailAlert.classList.remove("hidden");
+        }
+    } else {
+        if (failedBanner) failedBanner.classList.add("hidden");
+        if (topFailAlert) topFailAlert.classList.add("hidden");
+    }
+
+    document.getElementById("sgpa-result").classList.remove("hidden");
+    return { sgpa, totalCredits };
+}
+
+// Quick What-If Fill Buttons
+document.querySelectorAll(".quick-fill-bar .chip-btn[data-fill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        const val = btn.dataset.fill;
+        document.querySelectorAll("#subject-list .row").forEach((row) => {
+            const marksInp = row.querySelector(".sub-marks");
+            const rvInp = row.querySelector(".sub-rv-marks");
+            marksInp.value = val;
+            if (val === "" && rvInp) rvInp.value = "";
+            marksInp.dispatchEvent(new Event("input"));
+        });
+        showToast(val === "" ? "Marks cleared" : `Filled all subjects with ${val} marks`);
+    });
+});
+
+// Revaluation (RV) Marks Mode Toggle
+const rvModeBtn = document.getElementById("toggle-rv-mode");
+function setRvMode(enabled) {
+    document.body.classList.toggle("rv-mode", enabled);
+    if (rvModeBtn) rvModeBtn.classList.toggle("active", enabled);
+    localStorage.setItem("vtu_rv_mode", enabled ? "1" : "0");
+}
+if (rvModeBtn) {
+    setRvMode(localStorage.getItem("vtu_rv_mode") === "1");
+    rvModeBtn.addEventListener("click", () => {
+        const next = !document.body.classList.contains("rv-mode");
+        setRvMode(next);
+        showToast(next ? "Revaluation (RV) marks enabled" : "Revaluation (RV) input hidden");
+    });
+}
+
+document.getElementById("calc-sgpa").addEventListener("click", () => calculateSGPA(false));
+
+// --- VTU RESULTS EXTRACTOR & DIRECT FETCHER ---
+const extractorBox = document.getElementById("vtu-extractor");
+const vtuRawInput = document.getElementById("vtu-raw-input");
+const extractorStatus = document.getElementById("extractor-status");
+const vtuExamSelect = document.getElementById("vtu-exam-select");
+const vtuUsnInput = document.getElementById("vtu-usn-input");
+const vtuCaptchaInput = document.getElementById("vtu-captcha-input");
+const vtuCaptchaImg = document.getElementById("vtu-captcha-img");
+const vtuCaptchaPlaceholder = document.getElementById("vtu-captcha-placeholder");
+const vtuMergeCheckbox = document.getElementById("vtu-merge-rv");
+
+let activeVtuSession = null; // { sessionId, token, path }
+let examsLoaded = false;
+let loadedExamsList = [];
+
+document.getElementById("toggle-extractor").addEventListener("click", () => {
+    extractorBox.classList.toggle("hidden");
+    if (!extractorBox.classList.contains("hidden")) {
+        if (!examsLoaded) {
+            loadVtuExams();
+        }
+        vtuUsnInput.focus();
+    }
+});
+
+document.getElementById("close-extractor").addEventListener("click", () => {
+    extractorBox.classList.add("hidden");
+});
+
+function showExtractorStatus(message, type = "success") {
+    extractorStatus.textContent = message;
+    extractorStatus.className = `extractor-status ${type}`;
+    extractorStatus.classList.remove("hidden");
+}
+
+function parseVtuFromHtml(htmlText) {
+    const doc = new DOMParser().parseFromString(htmlText, "text/html");
+    const extractedText = doc.body ? doc.body.innerText || doc.body.textContent : "";
+    const rows = [];
+
+    // VTU results page uses divTableRow or standard <tr> tables
+    const rowEls = doc.querySelectorAll(".divTableRow, tr");
+    rowEls.forEach((el) => {
+        const cells = Array.from(el.querySelectorAll(".divTableCell, td"))
+            .map((c) => c.textContent.replace(/\s+/g, " ").trim())
+            .filter(Boolean);
+        if (cells.length >= 4) {
+            rows.push(cells.join("\t"));
+        }
+    });
+
+    return rows.length > 0 ? `${extractedText}\n${rows.join("\n")}` : extractedText;
+}
+
+function parseVtuResults(rawInput) {
+    let text = rawInput || "";
+    if (/<html|<table|<div|<tr/i.test(text)) {
+        text = parseVtuFromHtml(text);
+    }
+
+    const usnMatch = text.match(/\b([1-4][A-Z]{2}\d{2}[A-Z]{2,4}\d{3})\b/i);
+    const nameMatch = text.match(/Student\s*Name\s*[:\-]?\s*([^\r\n\t]+)/i);
+    const semMatch = text.match(/Semester\s*[:\-]?\s*(\d)/i);
+
+    const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+    const subjectCodeRegex = /\b([12]\d[A-Z]{2,4}\d{2,3}[A-Z]?|B[A-Z]{2,5}\d{3}[A-Z]?)\b/i;
+    const subjects = [];
+    const seenCodes = new Set();
+
+    // Strategy 1: Line-by-line (tab or multi-space separated)
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const codeMatch = line.match(subjectCodeRegex);
+        if (!codeMatch) continue;
+
+        const code = codeMatch[1].toUpperCase();
+        if (seenCodes.has(code)) continue;
+
+        // Gather current line + up to 5 subsequent lines in case VTU table copied cell-per-line
+        let chunk = line;
+        const numbersOnLine = (line.slice(line.indexOf(code) + code.length).match(/\b\d{1,3}\b/g) || []).map(Number);
+
+        if (numbersOnLine.length < 3) {
+            for (let j = i + 1; j < Math.min(i + 7, lines.length); j++) {
+                if (subjectCodeRegex.test(lines[j])) break;
+                chunk += " " + lines[j];
+            }
+        }
+
+        const afterCode = chunk.slice(chunk.toUpperCase().indexOf(code) + code.length);
+        // Extract trailing marks numbers (typically Internal, External, Total)
+        const nums = (afterCode.match(/\b\d{1,3}\b/g) || [])
+            .map(Number)
+            .filter((n) => n >= 0 && n <= 100);
+
+        if (nums.length >= 1) {
+            let cie = "";
+            let see = "";
+            let totalMarks = nums[nums.length - 1];
+            if (nums.length >= 3) {
+                cie = nums[0];
+                see = nums[1];
+                totalMarks = nums[2];
+            }
+
+            // Extract VTU Result status (P, F, A, W, X, NE) ONLY after the marks numbers
+            const numMatches = Array.from(afterCode.matchAll(/\b\d{1,3}\b/g));
+            const lastNumMatch = numMatches.length ? numMatches[numMatches.length - 1] : null;
+            const afterMarks = lastNumMatch
+                ? afterCode.slice(lastNumMatch.index + lastNumMatch[0].length)
+                : afterCode;
+            const resMatch = afterMarks.match(/\b(P|F|A|W|X|NE)\b/i);
+            const vtuResult = resMatch ? resMatch[1].toUpperCase() : "";
+
+            // Extract subject name between code and first mark number
+            const firstNumMatch = afterCode.match(/\b\d{1,3}\b/);
+            let subName = firstNumMatch
+                ? afterCode.slice(0, firstNumMatch.index)
+                : afterCode;
+            subName = subName.replace(/[\t|]+/g, " ").replace(/\s+/g, " ").trim();
+
+            const creditInfo = inferCreditsForCode(code);
+            seenCodes.add(code);
+            subjects.push({
+                code,
+                name: subName || code,
+                cie,
+                see,
+                marks: Math.min(100, Math.max(0, totalMarks)),
+                vtuResult,
+                credits: creditInfo.credits,
+                inferred: creditInfo.inferred
+            });
+        }
+    }
+
+    return {
+        usn: usnMatch ? usnMatch[1].toUpperCase() : null,
+        studentName: nameMatch ? nameMatch[1].replace(/\s+/g, " ").trim() : null,
+        semester: semMatch ? semMatch[1] : null,
+        subjects
+    };
+}
+
+function applyExtractedVtuResult(raw) {
+    const parsed = parseVtuResults(raw);
+    if (!parsed.subjects.length) {
+        showExtractorStatus("Could not find VTU subject codes & marks in the response.", "error");
+        return false;
+    }
+
+    const shouldMerge = vtuMergeCheckbox && vtuMergeCheckbox.checked && subjectList.children.length > 0;
+    const onlyExisting = document.getElementById("vtu-only-existing")?.checked;
+
+    if (shouldMerge) {
+        setRvMode(true);
+        let updatedCount = 0;
+        let addedCount = 0;
+        const existingRows = Array.from(document.querySelectorAll("#subject-list .row"));
+
+        parsed.subjects.forEach((sub) => {
+            const matchRow = existingRows.find((r) => {
+                const text = r.querySelector(".sub-name").value.trim().toUpperCase();
+                return text.startsWith(sub.code.toUpperCase());
+            });
+
+            if (matchRow) {
+                const rvInp = matchRow.querySelector(".sub-rv-marks");
+                if (sub.vtuResult) matchRow.dataset.rvResult = sub.vtuResult.toUpperCase();
+                if (sub.cie !== "" || sub.see !== "") {
+                    const attrEl = matchRow.querySelector(".sub-attrs");
+                    if (attrEl) {
+                        const prev = attrEl.textContent ? `${attrEl.textContent} • ` : "";
+                        attrEl.textContent = `${prev}RV/MK CIE: ${sub.cie ?? "-"} • SEE: ${sub.see ?? "-"}`;
+                        attrEl.classList.remove("hidden");
+                    }
+                }
+                if (rvInp) {
+                    rvInp.value = sub.marks;
+                    rvInp.dispatchEvent(new Event("input"));
+                    updatedCount++;
+                }
+            } else if (!onlyExisting) {
+                const label = sub.name && sub.name !== sub.code ? `${sub.code} - ${sub.name}` : sub.code;
+                addSubjectRow(label, sub.credits, "", {
+                    inferred: sub.inferred,
+                    rvMarks: sub.marks,
+                    cie: sub.cie,
+                    see: sub.see,
+                    vtuResult: sub.vtuResult
+                });
+                addedCount++;
+            }
+        });
+
+        saveSGPAState();
+        calculateSGPA(false);
+
+        const msg = `Merged RV/Makeup (${updatedCount} updated${addedCount ? `, ${addedCount} added` : ""})`;
+        showExtractorStatus(parsed.usn ? `USN: ${parsed.usn} • ${msg}` : msg, "success");
+        showToast("Updated SGPA with RV / Makeup marks");
+        return true;
+    }
+
+    localStorage.setItem(
+        "vtu_student_meta",
+        JSON.stringify({
+            usn: parsed.usn || "",
+            name: parsed.studentName || "",
+            semester: parsed.semester || ""
+        })
+    );
+    renderStudentMetaBanner();
+
+    subjectList.innerHTML = "";
+    parsed.subjects.forEach((sub) => {
+        const label = sub.name && sub.name !== sub.code ? `${sub.code} - ${sub.name}` : sub.code;
+        addSubjectRow(label, sub.credits, sub.marks, {
+            inferred: sub.inferred,
+            cie: sub.cie,
+            see: sub.see,
+            vtuResult: sub.vtuResult
+        });
+    });
+
+    if (parsed.semester && semesterSelect.querySelector(`option[value="${parsed.semester}"]`)) {
+        semesterSelect.value = parsed.semester;
+    } else {
+        semesterSelect.value = "custom";
+    }
+
+    saveSGPAState();
+    calculateSGPA(false);
+
+    const inferredCount = parsed.subjects.filter((s) => s.inferred).length;
+    const meta = [
+        parsed.usn ? `USN: ${parsed.usn}` : null,
+        parsed.semester ? `Sem ${parsed.semester}` : null,
+        `${parsed.subjects.length} subjects extracted`
+    ].filter(Boolean).join(" • ");
+
+    const note = inferredCount > 0
+        ? ` (${inferredCount} credit${inferredCount > 1 ? "s" : ""} auto-inferred — highlighted to verify)`
+        : "";
+    showExtractorStatus(`${meta}${note}`, "success");
+    return true;
+}
+
+async function loadVtuExams() {
+    vtuExamSelect.innerHTML = '<option value="">Loading active exams from VTU...</option>';
+    try {
+        const resp = await fetch("/api/vtu/exams");
+        const data = await resp.json();
+        if (!data.ok || !data.exams || !data.exams.length) {
+            vtuExamSelect.innerHTML = '<option value="">Failed to load exams</option>';
+            showExtractorStatus(data.error || "Could not load exams from results.vtu.ac.in.", "error");
+            return;
+        }
+
+        examsLoaded = true;
+        loadedExamsList = data.exams;
+        vtuExamSelect.innerHTML = "";
+        data.exams.forEach((ex) => {
+            const opt = document.createElement("option");
+            opt.value = ex.path;
+            opt.textContent = ex.title;
+            vtuExamSelect.appendChild(opt);
+        });
+
+        await loadVtuSession();
+    } catch (err) {
+        vtuExamSelect.innerHTML = '<option value="">Error loading exams</option>';
+        showExtractorStatus(`Network error: ${err.message}`, "error");
+    }
+}
+
+async function loadVtuSession() {
+    const examPath = vtuExamSelect.value;
+    if (!examPath) return;
+
+    const examTitle = vtuExamSelect.options[vtuExamSelect.selectedIndex]?.textContent || "";
+    if (vtuMergeCheckbox) {
+        const isRvOrMakeup = /rv|revaluation|makeup|summer|^sme\d+/i.test(`${examPath} ${examTitle}`);
+        vtuMergeCheckbox.checked = isRvOrMakeup && subjectList.children.length > 0;
+    }
+
+    activeVtuSession = null;
+    vtuCaptchaImg.classList.add("hidden");
+    vtuCaptchaPlaceholder.textContent = "Loading CAPTCHA...";
+    vtuCaptchaPlaceholder.classList.remove("hidden");
+    vtuCaptchaInput.value = "";
+
+    try {
+        const resp = await fetch(`/api/vtu/session?path=${encodeURIComponent(examPath)}`);
+        const data = await resp.json();
+        if (!data.ok) {
+            vtuCaptchaPlaceholder.textContent = "CAPTCHA unavailable";
+            showExtractorStatus(data.error || "Could not load CAPTCHA.", "error");
+            return;
+        }
+
+        activeVtuSession = {
+            sessionId: data.sessionId,
+            token: data.token,
+            cookies: data.cookies,
+            path: examPath
+        };
+        vtuCaptchaImg.src = data.captchaDataUrl;
+        vtuCaptchaImg.classList.remove("hidden");
+        vtuCaptchaPlaceholder.classList.add("hidden");
+    } catch (err) {
+        vtuCaptchaPlaceholder.textContent = "CAPTCHA error";
+        showExtractorStatus(`Failed to load CAPTCHA: ${err.message}`, "error");
+    }
+}
+
+function findPairedRvExam(currentPath) {
+    if (!currentPath || /rv|revaluation|makeup/i.test(currentPath)) return null;
+    const currentFolder = currentPath.split("/")[0].toLowerCase();
+    const currentExam = loadedExamsList.find((e) => e.path === currentPath);
+    const sessionPrefix = currentExam ? currentExam.title.split("—")[0].trim().toLowerCase() : "";
+
+    // 1. Exact folder pattern match (e.g. MJ26cbcs -> MJ26rvcbcs, D25J26Ecbcs -> D25J26RVcbcs, JJEcbcs25 -> JJRVcbcs25)
+    const normalized = currentFolder.replace(/e?cbcs/i, "");
+    const folderMatch = loadedExamsList.find((e) => {
+        const f = e.path.split("/")[0].toLowerCase();
+        return e.path !== currentPath && /rv/i.test(f) && f.replace(/rve?cbcs|rv/gi, "") === normalized;
+    });
+    if (folderMatch) return folderMatch;
+
+    // 2. Fallback: same exam session title prefix + Revaluation
+    if (sessionPrefix) {
+        return loadedExamsList.find(
+            (e) =>
+                e.path !== currentPath &&
+                e.title.toLowerCase().startsWith(sessionPrefix) &&
+                /rv|revaluation/i.test(e.title)
+        ) || null;
+    }
+    return null;
+}
+
+async function fetchVtuResultDirect() {
+    if (!activeVtuSession) {
+        showExtractorStatus("Please select an exam and wait for the CAPTCHA to load.", "error");
+        return;
+    }
+
+    const usn = vtuUsnInput.value.trim().toUpperCase();
+    const captcha = vtuCaptchaInput.value.trim();
+    if (!usn || !captcha) {
+        showExtractorStatus("Please enter both your USN and the CAPTCHA code.", "error");
+        return;
+    }
+
+    const currentPath = activeVtuSession.path;
+    const fetchBtn = document.getElementById("fetch-vtu-btn");
+    fetchBtn.disabled = true;
+    fetchBtn.textContent = "Fetching...";
+    showExtractorStatus("Fetching result from results.vtu.ac.in...", "success");
+
+    try {
+        const resp = await fetch("/api/vtu/fetch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                sessionId: activeVtuSession.sessionId,
+                token: activeVtuSession.token,
+                cookies: activeVtuSession.cookies,
+                path: currentPath,
+                usn,
+                captcha
+            })
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+            showExtractorStatus(data.error || "Failed to fetch VTU result.", "error");
+            await loadVtuSession();
+            return;
+        }
+
+        const ok = applyExtractedVtuResult(data.html);
+        if (!ok) {
+            await loadVtuSession();
+            return;
+        }
+
+        // Automatically queue the paired Revaluation (RV) portal if available
+        const pairedRv = findPairedRvExam(currentPath);
+        if (pairedRv) {
+            vtuExamSelect.value = pairedRv.path;
+            await loadVtuSession();
+            if (vtuMergeCheckbox) vtuMergeCheckbox.checked = true;
+            showExtractorStatus(
+                `Regular result loaded! Paired Revaluation portal (${pairedRv.path.split("/")[0]}) is ready — enter the RV CAPTCHA to auto-merge RV marks.`,
+                "success"
+            );
+            vtuCaptchaInput.focus();
+        }
+    } catch (err) {
+        showExtractorStatus(`Error fetching result: ${err.message}`, "error");
+        await loadVtuSession();
+    } finally {
+        fetchBtn.disabled = false;
+        fetchBtn.textContent = "Fetch Result";
+    }
+}
+
+document.getElementById("refresh-exams-btn").addEventListener("click", loadVtuExams);
+vtuExamSelect.addEventListener("change", loadVtuSession);
+document.getElementById("refresh-captcha-btn").addEventListener("click", loadVtuSession);
+document.getElementById("fetch-vtu-btn").addEventListener("click", fetchVtuResultDirect);
+vtuCaptchaInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        fetchVtuResultDirect();
+    }
+});
+
+async function openAutoUpdateFailedFlow() {
+    extractorBox.classList.remove("hidden");
+    extractorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    if (!examsLoaded) await loadVtuExams();
+    if (vtuMergeCheckbox) vtuMergeCheckbox.checked = true;
+    const onlyExistingEl = document.getElementById("vtu-only-existing");
+    if (onlyExistingEl) onlyExistingEl.checked = true;
+
+    const meta = JSON.parse(localStorage.getItem("vtu_student_meta") || "null");
+    if (meta?.usn && !vtuUsnInput.value.trim()) {
+        vtuUsnInput.value = meta.usn;
+    }
+
+    // Prefer a Revaluation or Makeup/Summer portal if currently on a regular one
+    const currentTitle = vtuExamSelect.options[vtuExamSelect.selectedIndex]?.textContent || "";
+    const paired = findPairedRvExam(vtuExamSelect.value);
+    if (paired) {
+        vtuExamSelect.value = paired.path;
+        await loadVtuSession();
+    } else if (!/rv|revaluation|makeup|summer|^sme\d+/i.test(`${vtuExamSelect.value} ${currentTitle}`)) {
+        const firstRvOrMakeup = loadedExamsList.find((e) => /rv|revaluation|makeup|summer|sme\d+/i.test(`${e.path} ${e.title}`));
+        if (firstRvOrMakeup) {
+            vtuExamSelect.value = firstRvOrMakeup.path;
+            await loadVtuSession();
+        }
+    }
+
+    vtuCaptchaInput.focus();
+}
+
+document.getElementById("auto-update-failed-btn")?.addEventListener("click", openAutoUpdateFailedFlow);
+document.getElementById("top-auto-update-failed-btn")?.addEventListener("click", openAutoUpdateFailedFlow);
+
+document.getElementById("parse-vtu-btn").addEventListener("click", () => {
+    const raw = vtuRawInput.value.trim();
+    if (!raw) {
+        showExtractorStatus("Please paste your VTU result text or upload the saved HTML file first.", "error");
+        return;
+    }
+    applyExtractedVtuResult(raw);
+});
+
+document.getElementById("vtu-file-input").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        vtuRawInput.value = ev.target.result;
+        document.getElementById("parse-vtu-btn").click();
+    };
+    reader.readAsText(file);
+});
+
+document.getElementById("load-sample-vtu").addEventListener("click", () => {
+    vtuRawInput.value = `University Seat Number : 1XX22CS042
+Student Name : SAMPLE STUDENT
+Semester : 4
+Subject Code\tSubject Name\tInternal Marks\tExternal Marks\tTotal\tResult
+BCS401\tANALYSIS & DESIGN OF ALGORITHMS\t46\t42\t88\tP
+BCS402\tMICROCONTROLLERS\t44\t39\t83\tP
+BCS403\tDATABASE MANAGEMENT SYSTEMS\t48\t44\t92\tP
+BCSL404\tANALYSIS & DESIGN OF ALGORITHMS LAB\t47\t45\t92\tP
+BCS405A\tDISCRETE MATHEMATICAL STRUCTURES\t42\t36\t78\tP
+BBOC407\tBIOLOGY FOR ENGINEERS\t45\t41\t86\tP
+BUHK408\tUNIVERSAL HUMAN VALUES COURSE\t48\t40\t88\tP
+BCS456A\tLATEX\t49\t46\t95\tP`;
+    document.getElementById("parse-vtu-btn").click();
+});
+
+// Save calculated SGPA to CGPA Tab
+document.getElementById("save-to-cgpa").addEventListener("click", () => {
+    const res = calculateSGPA(false);
+    if (!res) return;
+
+    const semVal = semesterSelect.value;
+    let semLabel = `Semester ${semesterList.children.length + 1}`;
+    if (semVal.startsWith("1-")) semLabel = "Semester 1";
+    else if (semVal.startsWith("2-")) semLabel = "Semester 2";
+    else if (/^\d+$/.test(semVal)) semLabel = `Semester ${semVal}`;
+
+    let updated = false;
+    document.querySelectorAll("#semester-list .cgpa-row").forEach((row) => {
+        if (row.querySelector(".sem-name").value.trim().toLowerCase() === semLabel.toLowerCase()) {
+            row.querySelector(".sem-sgpa").value = res.sgpa.toFixed(2);
+            row.querySelector(".sem-credits").value = res.totalCredits;
+            updated = true;
+        }
+    });
+
+    if (!updated) {
+        addSemesterRow(semLabel, res.sgpa.toFixed(2), res.totalCredits);
+    }
+
+    // Switch to CGPA tab & calculate
+    document.querySelector('.tab-btn[data-tab="cgpa-tab"]').click();
+    document.getElementById("calc-cgpa").click();
+    showToast(`Saved ${semLabel} (${res.sgpa.toFixed(2)} SGPA) to CGPA`);
+});
+
+// --- CGPA CALCULATOR ---
+const semesterList = document.getElementById("semester-list");
+
+function addSemesterRow(semLabel = "", sgpa = "", credits = 20) {
+    const row = document.createElement("div");
+    row.className = "cgpa-row";
+    row.innerHTML = `
+    <input type="text" class="sem-name" value="${semLabel}" />
+    <input type="number" class="sem-sgpa" min="0" max="10" step="0.01" placeholder="e.g., 8.45" value="${sgpa}" />
+    <input type="number" class="sem-credits" min="1" max="30" value="${credits}" />
+    <button class="btn-remove" title="Remove">&times;</button>
+  `;
+
+    row.querySelector(".btn-remove").addEventListener("click", () => row.remove());
+    semesterList.appendChild(row);
+}
+
+function initCGPA() {
+    semesterList.innerHTML = "";
+    addSemesterRow("Semester 1", "", 20);
+    addSemesterRow("Semester 2", "", 20);
+}
+
+document.getElementById("add-semester").addEventListener("click", () => {
+    addSemesterRow(`Semester ${semesterList.children.length + 1}`, "", 20);
+});
+
+document.getElementById("reset-cgpa").addEventListener("click", () => {
+    initCGPA();
+    document.getElementById("cgpa-result").classList.add("hidden");
+});
+
+document.getElementById("calc-cgpa").addEventListener("click", () => {
+    let totalCredits = 0;
+    let weightedSGPA = 0;
+
+    document.querySelectorAll("#semester-list .cgpa-row").forEach((row) => {
+        const sgpa = parseFloat(row.querySelector(".sem-sgpa").value);
+        const credits = parseFloat(row.querySelector(".sem-credits").value);
+
+        if (!isNaN(sgpa) && sgpa >= 0 && sgpa <= 10 && !isNaN(credits) && credits > 0) {
+            totalCredits += credits;
+            weightedSGPA += sgpa * credits;
+        }
+    });
+
+    if (totalCredits === 0) {
+        alert("Enter valid SGPA (0–10) and credits for at least one semester.");
+        return;
+    }
+
+    const cgpa = weightedSGPA / totalCredits;
+    const percentage = cgpa * 10;
+
+    document.getElementById("cgpa-value").textContent = cgpa.toFixed(2);
+    document.getElementById("cgpa-percent").textContent = `${percentage.toFixed(1)}%`;
+    document.getElementById("cgpa-credits").textContent = totalCredits;
+    updateGauge("cgpa-gauge-fill", cgpa);
+    document.getElementById("cgpa-result").classList.remove("hidden");
+});
+
+// --- ATTENDANCE MARGIN CALCULATOR ---
+function getMarginMessage(attended, total, targetRatio, label) {
+    const currentRatio = attended / total;
+    if (currentRatio >= targetRatio) {
+        const canBunk = Math.floor(attended / targetRatio - total);
+        return canBunk > 0
+            ? `✅ <strong>${label}:</strong> You can safely skip <strong>${canBunk}</strong> upcoming ${canBunk === 1 ? "class" : "classes"}.`
+            : `⚠️ <strong>${label}:</strong> Right on the edge—you cannot skip the next class.`;
+    } else {
+        const mustAttend = Math.ceil((targetRatio * total - attended) / (1 - targetRatio));
+        return `🚨 <strong>${label}:</strong> You must attend <strong>${mustAttend}</strong> consecutive ${mustAttend === 1 ? "class" : "classes"} to recover.`;
+    }
+}
+
+function evaluateAttendance(silent = false) {
+    const attended = parseInt(document.getElementById("classes-attended").value, 10);
+    const total = parseInt(document.getElementById("classes-total").value, 10);
+
+    if (isNaN(attended) || isNaN(total) || total <= 0 || attended < 0) {
+        if (!silent) alert("Please enter valid positive numbers for classes.");
+        return;
+    }
+
+    if (attended > total) {
+        if (!silent) alert("Attended classes cannot be greater than total classes conducted.");
+        return;
+    }
+
+    const percent = (attended / total) * 100;
+    const badge = document.getElementById("att-badge");
+    const barFill = document.getElementById("att-bar-fill");
+
+    document.getElementById("current-att-percent").textContent = `${percent.toFixed(1)}%`;
+
+    badge.className = "badge";
+    if (percent >= 85) {
+        badge.classList.add("safe");
+        badge.textContent = "Safe (85%+)";
+        if (barFill) barFill.style.background = "var(--green)";
+    } else if (percent >= 75) {
+        badge.classList.add("warn");
+        badge.textContent = "Condonation Zone (75–84%)";
+        if (barFill) barFill.style.background = "var(--amber)";
+    } else {
+        badge.classList.add("danger");
+        badge.textContent = "Shortage (<75%)";
+        if (barFill) barFill.style.background = "var(--red)";
+    }
+
+    if (barFill) barFill.style.width = `${Math.min(100, percent).toFixed(1)}%`;
+
+    document.getElementById("margin-85").innerHTML = getMarginMessage(attended, total, 0.85, "85% VTU Standard");
+    document.getElementById("margin-75").innerHTML = getMarginMessage(attended, total, 0.75, "75% Medical Minimum");
+    document.getElementById("attendance-result").classList.remove("hidden");
+}
+
+document.getElementById("calc-attendance").addEventListener("click", () => evaluateAttendance(false));
+document.getElementById("classes-attended").addEventListener("input", () => evaluateAttendance(true));
+document.getElementById("classes-total").addEventListener("input", () => evaluateAttendance(true));
+
+document.getElementById("att-plus-attended").addEventListener("click", () => {
+    const attEl = document.getElementById("classes-attended");
+    const totEl = document.getElementById("classes-total");
+    attEl.value = (parseInt(attEl.value, 10) || 0) + 1;
+    totEl.value = (parseInt(totEl.value, 10) || 0) + 1;
+    evaluateAttendance(false);
+});
+
+document.getElementById("att-plus-missed").addEventListener("click", () => {
+    const attEl = document.getElementById("classes-attended");
+    const totEl = document.getElementById("classes-total");
+    if (attEl.value === "") attEl.value = 0;
+    totEl.value = (parseInt(totEl.value, 10) || 0) + 1;
+    evaluateAttendance(false);
+});
+
+// Initialize on load
+loadSGPAState();
+initCGPA();
+
+// --- SLIDE-IN SUBJECT PICKER BY CODE ---
+const ALL_SUBJECTS_CATALOG = getAllVtuSubjects();
+const vtuCodeDatalist = document.getElementById("vtu-code-list");
+const subjectDrawer = document.getElementById("subject-drawer");
+const drawerBackdrop = document.getElementById("drawer-backdrop");
+const drawerSearch = document.getElementById("drawer-search");
+const drawerSubjectList = document.getElementById("drawer-subject-list");
+let activeDrawerSem = "all";
+
+// Populate datalist for inline code autocomplete
+ALL_SUBJECTS_CATALOG.forEach((sub) => {
+    const opt = document.createElement("option");
+    opt.value = `${sub.code} - ${sub.name}`;
+    opt.label = `${sub.credits} credits • ${sub.sem}`;
+    vtuCodeDatalist.appendChild(opt);
+});
+
+function getCurrentSubjectCodes() {
+    const codes = new Set();
+    document.querySelectorAll("#subject-list .sub-name").forEach((inp) => {
+        const m = inp.value.trim().match(/^([A-Z0-9]+)/i);
+        if (m) codes.add(m[1].toUpperCase());
+    });
+    return codes;
+}
+
+function renderDrawerSubjects() {
+    if (!drawerSubjectList) return;
+    const query = (drawerSearch.value || "").trim().toLowerCase();
+    const existingCodes = getCurrentSubjectCodes();
+
+    const filtered = ALL_SUBJECTS_CATALOG.filter((sub) => {
+        const matchesSem = activeDrawerSem === "all" || sub.sem.startsWith(activeDrawerSem);
+        const matchesQuery =
+            !query ||
+            sub.code.toLowerCase().includes(query) ||
+            sub.name.toLowerCase().includes(query);
+        return matchesSem && matchesQuery;
+    });
+
+    drawerSubjectList.innerHTML = "";
+    if (!filtered.length) {
+        drawerSubjectList.innerHTML = '<p class="drawer-empty">No matching subject codes found.</p>';
+        return;
+    }
+
+    filtered.forEach((sub) => {
+        const isAdded = existingCodes.has(sub.code.toUpperCase());
+        const item = document.createElement("div");
+        item.className = "drawer-item";
+        item.innerHTML = `
+            <div class="drawer-item-info">
+                <div class="drawer-item-top">
+                    <span class="code-badge">${sub.code}</span>
+                    <span class="meta-badge">${sub.credits} Cr &bull; ${sub.sem}</span>
+                </div>
+                <div class="drawer-item-name"></div>
+            </div>
+            <button class="${isAdded ? "btn-secondary small added" : "btn-primary small"}" type="button">
+                ${isAdded ? "Added ✓" : "+ Add"}
+            </button>
+        `;
+        item.querySelector(".drawer-item-name").textContent = sub.name;
+        const btn = item.querySelector("button");
+
+        btn.addEventListener("click", () => {
+            addSubjectRow(`${sub.code} - ${sub.name}`, sub.credits, "");
+            saveSGPAState();
+            renderDrawerSubjects();
+            showToast(`Added ${sub.code}`);
+            const lastMarks = subjectList.lastElementChild?.querySelector(".sub-marks");
+            if (lastMarks) lastMarks.focus();
+        });
+
+        drawerSubjectList.appendChild(item);
+    });
+}
+
+function openSubjectDrawer() {
+    renderDrawerSubjects();
+    subjectDrawer.classList.add("open");
+    subjectDrawer.setAttribute("aria-hidden", "false");
+    drawerBackdrop.classList.remove("hidden");
+    drawerSearch.focus();
+}
+
+function closeSubjectDrawer() {
+    subjectDrawer.classList.remove("open");
+    subjectDrawer.setAttribute("aria-hidden", "true");
+    drawerBackdrop.classList.add("hidden");
+}
+
+document.getElementById("open-subject-drawer").addEventListener("click", openSubjectDrawer);
+document.getElementById("close-subject-drawer").addEventListener("click", closeSubjectDrawer);
+drawerBackdrop.addEventListener("click", closeSubjectDrawer);
+drawerSearch.addEventListener("input", renderDrawerSubjects);
+
+document.querySelectorAll("#drawer-filters .filter-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+        document.querySelectorAll("#drawer-filters .filter-chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        activeDrawerSem = chip.dataset.sem;
+        renderDrawerSubjects();
+    });
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && subjectDrawer.classList.contains("open")) {
+        closeSubjectDrawer();
+    }
+});
