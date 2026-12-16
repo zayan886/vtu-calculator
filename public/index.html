@@ -130,17 +130,6 @@
 
                 <p class="marks-hint">Select your semester above, pick subjects by code, or slide/type your marks (0–100).</p>
 
-                <div id="top-fail-alert" class="top-fail-alert hidden" role="alert">
-                    <div class="top-fail-content">
-                        <span class="top-fail-icon">&#9888;&#65039;</span>
-                        <div>
-                            <strong id="top-fail-title">Failed Subject(s) Detected</strong>
-                            <p id="top-fail-desc"></p>
-                        </div>
-                    </div>
-                    <button id="top-auto-update-failed-btn" class="btn-danger-glow small" type="button">Update via RV / Makeup &rarr;</button>
-                </div>
-
                 <div class="quick-fill-bar">
                     <span class="quick-fill-label">Quick What-If:</span>
                     <button class="chip-btn" data-fill="90" type="button">All 90 (O)</button>
@@ -211,7 +200,10 @@
                     </div>
                     <div id="failed-update-banner" class="failed-update-banner hidden">
                         <span id="failed-subjects-text"></span>
-                        <button id="auto-update-failed-btn" class="btn-accent small" type="button">Update Failed via RV / Makeup &uarr;</button>
+                        <div class="failed-banner-actions">
+                            <button id="auto-update-failed-btn" class="btn-accent small" type="button">Update via RV &uarr;</button>
+                            <button id="auto-update-makeup-btn" class="btn-accent small" type="button">Update via Makeup &uarr;</button>
+                        </div>
                     </div>
                     <div class="result-footer-actions">
                         <button id="save-to-cgpa" class="btn-secondary small" type="button">Save Semester to CGPA &rarr;</button>
@@ -321,6 +313,22 @@
     </div>
 
     <div id="toast" class="toast hidden"></div>
+
+    <!-- Eye-Catching Failed Subjects Pop-up Modal -->
+    <div id="fail-popup-backdrop" class="fail-popup-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fail-popup-title">
+        <div class="fail-popup-card">
+            <button id="close-fail-popup" class="btn-remove fail-popup-close" title="Dismiss">&times;</button>
+            <div class="fail-popup-icon-ring">&#9888;&#65039;</div>
+            <h3 id="fail-popup-title">Failed Subject(s) Detected</h3>
+            <p id="fail-popup-desc" class="fail-popup-desc"></p>
+            <div id="fail-popup-chips" class="fail-popup-chips"></div>
+            <div class="fail-popup-actions">
+                <button id="fail-popup-dismiss" class="btn-secondary" type="button">Dismiss</button>
+                <button id="fail-popup-update-btn" class="btn-accent" type="button">Update via RV &rarr;</button>
+                <button id="fail-popup-makeup-btn" class="btn-danger-glow" type="button">Update via Makeup &rarr;</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Slide-in Subject Picker Drawer -->
     <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>

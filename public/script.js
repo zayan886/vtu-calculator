@@ -66,6 +66,14 @@ const semesterSelect = document.getElementById("semester-select");
 
 const defaultSubjects = getSemesterSubjects("3", "cse");
 
+function isOrigFailed(row, origVal, hasOrig) {
+    if (/^(F|A|W|X|NE)$/i.test(row.dataset.vtuResult || "")) return true;
+    if (hasOrig && origVal < 40) return true;
+    const origSee = parseFloat(row.dataset.see);
+    if (!isNaN(origSee) && origSee > 0 && origSee < 18) return true;
+    return false;
+}
+
 function getEffectiveMarks(row) {
     const origVal = parseFloat(row.querySelector(".sub-marks").value);
     const rvInput = row.querySelector(".sub-rv-marks");
@@ -75,7 +83,7 @@ function getEffectiveMarks(row) {
     const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
 
     if (hasOrig && hasRv) {
-        const origFailed = /^(F|A|W|X|NE)$/i.test(row.dataset.vtuResult || "") || origVal < 40;
+        const origFailed = isOrigFailed(row, origVal, hasOrig);
         const rvPassed =
             row.dataset.rvResult === "P" ||
             (!row.dataset.rvResult && rvVal > origVal && rvVal >= 40);
@@ -94,16 +102,18 @@ function getEffectiveVtuCode(row) {
     const rvVal = rvInput ? parseFloat(rvInput.value) : NaN;
     const hasOrig = !isNaN(origVal) && origVal >= 0 && origVal <= 100;
     const hasRv = !isNaN(rvVal) && rvVal >= 0 && rvVal <= 100;
+    const origFailed = isOrigFailed(row, origVal, hasOrig);
 
     if (hasRv) {
         if (row.dataset.rvResult) return row.dataset.rvResult;
-        const origFailed = /^(F|A|W|X|NE)$/i.test(row.dataset.vtuResult || "") || (hasOrig && origVal < 40);
         // Only treat manual RV entry as pass if it improved over original and is >= 40
         if (origFailed && (!hasOrig || rvVal > origVal) && rvVal >= 40) return "P";
         if (origFailed) return row.dataset.vtuResult || "F";
         if (!hasOrig || rvVal >= origVal) return "";
     }
-    return row.dataset.vtuResult || "";
+    if (row.dataset.vtuResult) return row.dataset.vtuResult;
+    if (origFailed) return "F";
+    return "";
 }
 
 function formatResultStatus(code, marks) {
@@ -539,9 +549,6 @@ function calculateSGPA(silent = false) {
 
     const failedBanner = document.getElementById("failed-update-banner");
     const failedText = document.getElementById("failed-subjects-text");
-    const topFailAlert = document.getElementById("top-fail-alert");
-    const topFailTitle = document.getElementById("top-fail-title");
-    const topFailDesc = document.getElementById("top-fail-desc");
 
     if (failedCount > 0) {
         const listStr = failedCodes.length ? ` (${failedCodes.join(", ")})` : "";
@@ -550,20 +557,12 @@ function calculateSGPA(silent = false) {
             failedText.textContent = `${msg} — update with Revaluation / Makeup`;
             failedBanner.classList.remove("hidden");
         }
-        if (topFailAlert && topFailTitle && topFailDesc) {
-            topFailTitle.textContent = `${failedCount} Failed Subject${failedCount > 1 ? "s" : ""} / Backlog${failedCount > 1 ? "s" : ""}`;
-            topFailDesc.textContent = failedCodes.length
-                ? `Failed in: ${failedCodes.join(", ")}. Fetch Revaluation or Makeup results to update automatically.`
-                : "Fetch Revaluation or Makeup results to update automatically.";
-            topFailAlert.classList.remove("hidden");
-        }
     } else {
         if (failedBanner) failedBanner.classList.add("hidden");
-        if (topFailAlert) topFailAlert.classList.add("hidden");
     }
 
     document.getElementById("sgpa-result").classList.remove("hidden");
-    return { sgpa, totalCredits };
+    return { sgpa, totalCredits, failedCount, failedCodes };
 }
 
 // Quick What-If Fill Buttons
@@ -597,7 +596,12 @@ if (rvModeBtn) {
     });
 }
 
-document.getElementById("calc-sgpa").addEventListener("click", () => calculateSGPA(false));
+document.getElementById("calc-sgpa").addEventListener("click", () => {
+    const res = calculateSGPA(false);
+    if (res && res.failedCount > 0) {
+        showFailPopup(res.failedCodes, res.failedCount);
+    }
+});
 
 // --- VTU RESULTS EXTRACTOR & DIRECT FETCHER ---
 const extractorBox = document.getElementById("vtu-extractor");
@@ -835,7 +839,10 @@ function applyExtractedVtuResult(raw) {
     }
 
     saveSGPAState();
-    calculateSGPA(false);
+    const sgpaRes = calculateSGPA(false);
+    if (sgpaRes && sgpaRes.failedCount > 0) {
+        showFailPopup(sgpaRes.failedCodes, sgpaRes.failedCount);
+    }
 
     const inferredCount = parsed.subjects.filter((s) => s.inferred).length;
     const meta = [
@@ -1022,7 +1029,7 @@ vtuCaptchaInput.addEventListener("keydown", (e) => {
     }
 });
 
-async function openAutoUpdateFailedFlow() {
+async function openAutoUpdateFailedFlow(mode = "rv") {
     extractorBox.classList.remove("hidden");
     extractorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
@@ -1036,25 +1043,86 @@ async function openAutoUpdateFailedFlow() {
         vtuUsnInput.value = meta.usn;
     }
 
-    // Prefer a Revaluation or Makeup/Summer portal if currently on a regular one
-    const currentTitle = vtuExamSelect.options[vtuExamSelect.selectedIndex]?.textContent || "";
-    const paired = findPairedRvExam(vtuExamSelect.value);
-    if (paired) {
-        vtuExamSelect.value = paired.path;
-        await loadVtuSession();
-    } else if (!/rv|revaluation|makeup|summer|^sme\d+/i.test(`${vtuExamSelect.value} ${currentTitle}`)) {
-        const firstRvOrMakeup = loadedExamsList.find((e) => /rv|revaluation|makeup|summer|sme\d+/i.test(`${e.path} ${e.title}`));
-        if (firstRvOrMakeup) {
-            vtuExamSelect.value = firstRvOrMakeup.path;
+    if (mode === "makeup") {
+        // Automatically switch to the latest Makeup / Summer Examination portal (prefer Regular/CBCS over RV)
+        const makeupPortal =
+            loadedExamsList.find(
+                (e) =>
+                    /makeup|summer|sme\d+/i.test(`${e.path} ${e.title}`) &&
+                    !/rv|revaluation/i.test(`${e.path} ${e.title}`)
+            ) ||
+            loadedExamsList.find((e) => /makeup|summer|sme\d+/i.test(`${e.path} ${e.title}`));
+
+        if (makeupPortal) {
+            vtuExamSelect.value = makeupPortal.path;
             await loadVtuSession();
+            showExtractorStatus(
+                `Switched to Makeup portal (${makeupPortal.path.split("/")[0]}) — enter CAPTCHA to update failed subjects.`,
+                "success"
+            );
+        }
+    } else {
+        // Prefer a Revaluation portal if currently on a regular one
+        const currentTitle = vtuExamSelect.options[vtuExamSelect.selectedIndex]?.textContent || "";
+        const paired = findPairedRvExam(vtuExamSelect.value);
+        if (paired) {
+            vtuExamSelect.value = paired.path;
+            await loadVtuSession();
+        } else if (!/rv|revaluation/i.test(`${vtuExamSelect.value} ${currentTitle}`)) {
+            const firstRv = loadedExamsList.find((e) => /rv|revaluation/i.test(`${e.path} ${e.title}`));
+            if (firstRv) {
+                vtuExamSelect.value = firstRv.path;
+                await loadVtuSession();
+            }
         }
     }
 
     vtuCaptchaInput.focus();
 }
 
-document.getElementById("auto-update-failed-btn")?.addEventListener("click", openAutoUpdateFailedFlow);
-document.getElementById("top-auto-update-failed-btn")?.addEventListener("click", openAutoUpdateFailedFlow);
+const failPopupBackdrop = document.getElementById("fail-popup-backdrop");
+
+function showFailPopup(failedCodes = [], failedCount = 0) {
+    if (!failPopupBackdrop || failedCount <= 0) return;
+    const titleEl = document.getElementById("fail-popup-title");
+    const descEl = document.getElementById("fail-popup-desc");
+    const chipsEl = document.getElementById("fail-popup-chips");
+
+    if (titleEl) {
+        titleEl.textContent = `${failedCount} Failed Subject${failedCount > 1 ? "s" : ""} Detected`;
+    }
+    if (descEl) {
+        descEl.textContent =
+            "You can automatically update these failed subjects using Revaluation (RV) or Summer/Makeup results to recalculate your final SGPA.";
+    }
+    if (chipsEl) {
+        chipsEl.innerHTML = failedCodes
+            .map((code) => `<span class="fail-code-chip">${code}</span>`)
+            .join("");
+    }
+    failPopupBackdrop.classList.remove("hidden");
+}
+
+function closeFailPopup() {
+    if (failPopupBackdrop) failPopupBackdrop.classList.add("hidden");
+}
+
+document.getElementById("close-fail-popup")?.addEventListener("click", closeFailPopup);
+document.getElementById("fail-popup-dismiss")?.addEventListener("click", closeFailPopup);
+failPopupBackdrop?.addEventListener("click", (e) => {
+    if (e.target === failPopupBackdrop) closeFailPopup();
+});
+document.getElementById("fail-popup-update-btn")?.addEventListener("click", () => {
+    closeFailPopup();
+    openAutoUpdateFailedFlow("rv");
+});
+document.getElementById("fail-popup-makeup-btn")?.addEventListener("click", () => {
+    closeFailPopup();
+    openAutoUpdateFailedFlow("makeup");
+});
+
+document.getElementById("auto-update-failed-btn")?.addEventListener("click", () => openAutoUpdateFailedFlow("rv"));
+document.getElementById("auto-update-makeup-btn")?.addEventListener("click", () => openAutoUpdateFailedFlow("makeup"));
 
 document.getElementById("parse-vtu-btn").addEventListener("click", () => {
     const raw = vtuRawInput.value.trim();
@@ -1370,7 +1438,8 @@ document.querySelectorAll("#drawer-filters .filter-chip").forEach((chip) => {
 });
 
 document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && subjectDrawer.classList.contains("open")) {
-        closeSubjectDrawer();
+    if (e.key === "Escape") {
+        if (subjectDrawer.classList.contains("open")) closeSubjectDrawer();
+        if (failPopupBackdrop && !failPopupBackdrop.classList.contains("hidden")) closeFailPopup();
     }
 });
