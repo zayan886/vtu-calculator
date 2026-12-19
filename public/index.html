@@ -4,26 +4,41 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VTU 2022 Scheme | SGPA, CGPA & Attendance Calculator</title>
+    <title>VTU Calculator</title>
     <link rel="stylesheet" href="/style.css" />
 </head>
 
 <body>
     <div class="container">
-        <header>
-            <h1>VTU 2022 Utility Hub</h1>
-            <p>SGPA, CGPA &amp; 85% Attendance Buffer Calculator</p>
+        <header class="top-bar">
+            <div class="brand-block">
+                <h1>VTU Calculator</h1>
+            </div>
+
+            <!-- Top-Right Controls: Slide-Down Menu + Rightmost Theme Toggle -->
+            <div class="top-right-controls">
+                <div class="nav-menu-wrap" id="nav-menu-wrap">
+                <button id="nav-menu-btn" class="nav-menu-btn" type="button" aria-haspopup="true" aria-expanded="false">
+                    <span id="nav-menu-label">SGPA Calculator</span>
+                    <span class="nav-menu-chevron">▾</span>
+                </button>
+                <nav class="tabs tabs-no-anim nav-slidedown" id="nav-slidedown" role="tablist" aria-label="Calculator sections">
+                    <span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>
+                    <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="sgpa-tab" data-tab="sgpa-tab" data-route="/sgpa">SGPA Calculator</button>
+                    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="cgpa-tab" data-tab="cgpa-tab" data-route="/cgpa">CGPA Calculator</button>
+                    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="attendance-tab" data-tab="attendance-tab" data-route="/attendance">Attendance Margin</button>
+                </nav>
+                </div>
+                <button id="theme-toggle" class="theme-toggle-btn" type="button" aria-label="Toggle dark or light background" title="Switch theme">
+                    <span id="theme-icon">&#127769;</span>
+                    <span id="theme-label">Dark</span>
+                </button>
+            </div>
         </header>
 
-        <!-- Navigation Tabs -->
-        <nav class="tabs">
-            <button class="tab-btn active" data-tab="sgpa-tab" data-route="/sgpa">SGPA Calculator</button>
-            <button class="tab-btn" data-tab="cgpa-tab" data-route="/cgpa">CGPA Calculator</button>
-            <button class="tab-btn" data-tab="attendance-tab" data-route="/attendance">Attendance Margin</button>
-        </nav>
-
+        <div class="tab-panels-shell" id="tab-panels-shell">
         <!-- TAB 1: SGPA CALCULATOR -->
-        <section id="sgpa-tab" class="tab-content active">
+        <section id="sgpa-tab" class="tab-content active" role="tabpanel">
             <div class="card">
                 <div class="card-header">
                     <h2>Semester SGPA (2022 Scheme)</h2>
@@ -41,6 +56,11 @@
                             <p class="extractor-sub">Select an exam portal from <code>results.vtu.ac.in</code>, enter your USN &amp; CAPTCHA, and marks will auto-fill.</p>
                         </div>
                         <button id="close-extractor" class="btn-remove" title="Close">&times;</button>
+                    </div>
+
+                    <div id="vtu-motion-grid-wrap" class="motion-grid-loader hidden" aria-live="polite" aria-label="Loading">
+                        <div id="vtu-motion-grid" class="motion-grid" role="presentation"></div>
+                        <span id="vtu-motion-grid-label" class="motion-grid-label">Loading CAPTCHA...</span>
                     </div>
 
                     <div class="direct-fetch-grid">
@@ -306,6 +326,7 @@
                 </div>
             </div>
         </section>
+        </div>
 
         <footer>
             <p>Built for VTU 2022 Scheme Engineering Students &bull; Auto-saves locally</p>
@@ -313,6 +334,7 @@
     </div>
 
     <div id="toast" class="toast hidden"></div>
+    <div id="toast-viewport" class="aui-toast-viewport" aria-live="polite" aria-label="Notifications"></div>
 
     <!-- Eye-Catching Failed Subjects Pop-up Modal -->
     <div id="fail-popup-backdrop" class="fail-popup-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fail-popup-title">

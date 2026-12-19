@@ -349,7 +349,10 @@ const EXTRA_VTU_SUBJECTS = [
     // CSE Electives & SECs
     { code: "BCS306A", name: "Object Oriented Programming with Java", credits: 3, sem: "Sem 3" },
     { code: "BCS306B", name: "Object Oriented Programming with C++", credits: 3, sem: "Sem 3" },
+    { code: "BCS306C", name: "Object Oriented Programming with Python", credits: 3, sem: "Sem 3" },
+    { code: "BDS306C", name: "Data Analytics with R", credits: 3, sem: "Sem 3" },
     { code: "BCS358A", name: "Data Analytics with Excel", credits: 1, sem: "Sem 3" },
+    { code: "BCS358B", name: "Data Analytics with R", credits: 1, sem: "Sem 3" },
     { code: "BCS358C", name: "Project Management with Git", credits: 1, sem: "Sem 3" },
     { code: "BCS358D", name: "Data Visualization with Python", credits: 1, sem: "Sem 3" },
     { code: "BCS405A", name: "Discrete Mathematical Structures", credits: 3, sem: "Sem 4" },

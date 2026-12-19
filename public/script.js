@@ -1,3 +1,22 @@
+// --- THEME TOGGLE (LIGHT / DARK) ---
+const themeToggleBtn = document.getElementById("theme-toggle");
+const themeIconEl = document.getElementById("theme-icon");
+const themeLabelEl = document.getElementById("theme-label");
+
+function applyTheme(isDark) {
+    document.body.classList.toggle("dark-theme", isDark);
+    if (themeIconEl) themeIconEl.textContent = isDark ? "☀️" : "🌙";
+    if (themeLabelEl) themeLabelEl.textContent = isDark ? "Light" : "Dark";
+    localStorage.setItem("vtu_theme", isDark ? "dark" : "light");
+}
+
+if (themeToggleBtn) {
+    applyTheme(localStorage.getItem("vtu_theme") === "dark");
+    themeToggleBtn.addEventListener("click", () => {
+        applyTheme(!document.body.classList.contains("dark-theme"));
+    });
+}
+
 // --- TAB NAVIGATION & URL ROUTING (/sgpa, /cgpa, /attendance) ---
 const ROUTE_TO_TAB = {
     "/": "sgpa-tab",
@@ -7,44 +26,181 @@ const ROUTE_TO_TAB = {
 };
 
 const TAB_TITLES = {
-    "sgpa-tab": "SGPA Calculator | VTU 2022 Utility Hub",
-    "cgpa-tab": "CGPA Calculator | VTU 2022 Utility Hub",
-    "attendance-tab": "Attendance Margin | VTU 2022 Utility Hub"
+    "sgpa-tab": "SGPA Calculator | VTU Calculator",
+    "cgpa-tab": "CGPA Calculator | VTU Calculator",
+    "attendance-tab": "Attendance Margin | VTU Calculator"
 };
 
-function activateTab(tabId, pushUrl = true) {
-    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-    const panel = document.getElementById(tabId);
-    if (!btn || !panel) return;
+const tabListEl = document.querySelector(".tabs");
+const tabIndicatorEl = document.getElementById("tab-indicator");
+const tabPanelsShell = document.getElementById("tab-panels-shell");
+const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+let activeTabId = "sgpa-tab";
+let tabTransitionToken = 0;
 
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
-
-    btn.classList.add("active");
-    panel.classList.add("active");
-    document.title = TAB_TITLES[tabId] || "VTU 2022 Utility Hub";
-
-    if (pushUrl && btn.dataset.route && window.location.pathname !== btn.dataset.route) {
-        history.pushState({ tabId }, "", btn.dataset.route);
-    }
+function positionTabIndicator(btn) {
+    if (!tabIndicatorEl || !btn) return;
+    tabIndicatorEl.style.width = `${btn.offsetWidth}px`;
+    tabIndicatorEl.style.transform = `translateX(${btn.offsetLeft}px)`;
 }
 
-document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => activateTab(btn.dataset.tab, true));
+function clearPanelAnimClasses(panel) {
+    if (!panel) return;
+    panel.classList.remove("tab-leaving", "tab-entering-start", "tab-entering-active");
+    panel.removeAttribute("inert");
+}
+
+function activateTab(tabId, pushUrl = true, animate = true) {
+    const nextBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    const nextPanel = document.getElementById(tabId);
+    if (!nextBtn || !nextPanel) return;
+
+    const prevBtn = document.querySelector(".tab-btn.active");
+    const prevPanel = document.getElementById(activeTabId);
+    const prevIdx = tabButtons.indexOf(prevBtn);
+    const nextIdx = tabButtons.indexOf(nextBtn);
+    const dir = nextIdx >= prevIdx ? 1 : -1;
+
+    tabButtons.forEach((b) => {
+        const isSel = b === nextBtn;
+        b.classList.toggle("active", isSel);
+        b.setAttribute("aria-selected", isSel ? "true" : "false");
+    });
+
+    positionTabIndicator(nextBtn);
+    const navMenuLabel = document.getElementById("nav-menu-label");
+    if (navMenuLabel) navMenuLabel.textContent = nextBtn.textContent.trim();
+    const navMenuWrap = document.getElementById("nav-menu-wrap");
+    if (navMenuWrap) {
+        navMenuWrap.classList.remove("open");
+        document.getElementById("nav-menu-btn")?.setAttribute("aria-expanded", "false");
+    }
+    document.title = TAB_TITLES[tabId] || "VTU 2022 Utility Hub";
+
+    if (pushUrl && nextBtn.dataset.route && window.location.pathname !== nextBtn.dataset.route) {
+        history.pushState({ tabId }, "", nextBtn.dataset.route);
+    }
+
+    const token = ++tabTransitionToken;
+    if (!animate || !prevPanel || prevPanel === nextPanel) {
+        document.querySelectorAll(".tab-content").forEach((c) => {
+            clearPanelAnimClasses(c);
+            c.classList.toggle("active", c === nextPanel);
+        });
+        if (tabPanelsShell) {
+            tabPanelsShell.classList.remove("is-animating");
+            tabPanelsShell.style.height = "";
+        }
+        activeTabId = tabId;
+        return;
+    }
+
+    activeTabId = tabId;
+    const startHeight = tabPanelsShell ? tabPanelsShell.getBoundingClientRect().height : 0;
+    if (tabPanelsShell && startHeight > 0) {
+        tabPanelsShell.style.height = `${startHeight}px`;
+        tabPanelsShell.classList.add("is-animating");
+    }
+
+    document.querySelectorAll(".tab-content").forEach((c) => {
+        if (c !== prevPanel) {
+            clearPanelAnimClasses(c);
+            c.classList.remove("active");
+        }
+    });
+
+    prevPanel.style.setProperty("--tab-dir", String(dir));
+    prevPanel.setAttribute("inert", "");
+    prevPanel.classList.remove("tab-entering-start", "tab-entering-active");
+    void prevPanel.offsetWidth;
+    prevPanel.classList.add("tab-leaving");
+
+    const exitDuration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 200 : 150;
+    setTimeout(() => {
+        if (token !== tabTransitionToken) return;
+
+        clearPanelAnimClasses(prevPanel);
+        prevPanel.classList.remove("active");
+
+        nextPanel.style.setProperty("--tab-dir", String(dir));
+        nextPanel.classList.add("active", "tab-entering-start");
+
+        const targetHeight = nextPanel.scrollHeight;
+        if (tabPanelsShell && targetHeight > 0) {
+            requestAnimationFrame(() => {
+                if (token !== tabTransitionToken) return;
+                tabPanelsShell.style.height = `${targetHeight}px`;
+                nextPanel.classList.add("tab-entering-active");
+                nextPanel.classList.remove("tab-entering-start");
+            });
+        } else {
+            nextPanel.classList.add("tab-entering-active");
+            nextPanel.classList.remove("tab-entering-start");
+        }
+
+        setTimeout(() => {
+            if (token !== tabTransitionToken) return;
+            clearPanelAnimClasses(nextPanel);
+            if (tabPanelsShell) {
+                tabPanelsShell.classList.remove("is-animating");
+                tabPanelsShell.style.height = "";
+            }
+        }, 460);
+    }, exitDuration);
+}
+
+const navMenuWrapEl = document.getElementById("nav-menu-wrap");
+const navMenuBtnEl = document.getElementById("nav-menu-btn");
+if (navMenuBtnEl && navMenuWrapEl) {
+    navMenuBtnEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const next = !navMenuWrapEl.classList.contains("open");
+        navMenuWrapEl.classList.toggle("open", next);
+        navMenuBtnEl.setAttribute("aria-expanded", next ? "true" : "false");
+    });
+    document.addEventListener("click", (e) => {
+        if (!navMenuWrapEl.contains(e.target)) {
+            navMenuWrapEl.classList.remove("open");
+            navMenuBtnEl.setAttribute("aria-expanded", "false");
+        }
+    });
+}
+
+tabButtons.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab, true, true));
+    btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            const nextIdx =
+                e.key === "ArrowRight"
+                    ? (idx + 1) % tabButtons.length
+                    : (idx - 1 + tabButtons.length) % tabButtons.length;
+            tabButtons[nextIdx].focus();
+            activateTab(tabButtons[nextIdx].dataset.tab, true, true);
+        }
+    });
+});
+
+window.addEventListener("resize", () => {
+    const currentBtn = document.querySelector(".tab-btn.active");
+    if (currentBtn) positionTabIndicator(currentBtn);
 });
 
 window.addEventListener("popstate", () => {
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
-    activateTab(ROUTE_TO_TAB[path] || "sgpa-tab", false);
+    activateTab(ROUTE_TO_TAB[path] || "sgpa-tab", false, true);
 });
 
 (() => {
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     const initialTab = ROUTE_TO_TAB[path] || "sgpa-tab";
-    activateTab(initialTab, false);
+    activateTab(initialTab, false, false);
     if (path === "/") {
         history.replaceState({ tabId: initialTab }, "", "/sgpa");
     }
+    requestAnimationFrame(() => {
+        if (tabListEl) tabListEl.classList.remove("tabs-no-anim");
+    });
 })();
 
 // --- VTU 2022 SCHEME GRADING LOGIC ---
@@ -146,7 +302,10 @@ function addSubjectRow(name = "", credits = 3, marks = "", options = {}) {
 
     row.innerHTML = `
     <div class="sub-name-cell">
-      <input type="text" class="sub-name" list="vtu-code-list" placeholder="Pick or search code (e.g. BCS301)" />
+      <div class="sub-input-wrap">
+        <input type="text" class="sub-name" list="vtu-code-list" placeholder="Pick or search code (e.g. BCS301)" />
+        <button type="button" class="sub-picker-btn" aria-haspopup="radiogroup" aria-expanded="false" title="Choose subject from list">&#9662;</button>
+      </div>
       <span class="sub-attrs ${hasCieSee ? "" : "hidden"}">${cieSeeText}</span>
     </div>
     <input type="number" class="sub-credits" min="0" max="15" step="0.5" title="${options.inferred ? "Inferred credits — verify if elective" : "Credits"}" />
@@ -274,6 +433,14 @@ function addSubjectRow(name = "", credits = 3, marks = "", options = {}) {
         }
         saveSGPAState();
     });
+
+    const pickerBtn = row.querySelector(".sub-picker-btn");
+    if (pickerBtn) {
+        pickerBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openSubjectRadioPopover(row, pickerBtn);
+        });
+    }
 
     row.querySelector(".btn-remove").addEventListener("click", () => {
         row.remove();
@@ -599,6 +766,7 @@ if (rvModeBtn) {
 document.getElementById("calc-sgpa").addEventListener("click", () => {
     const res = calculateSGPA(false);
     if (res && res.failedCount > 0) {
+        showFailToast(res.failedCodes, res.failedCount);
         showFailPopup(res.failedCodes, res.failedCount);
     }
 });
@@ -860,6 +1028,7 @@ function applyExtractedVtuResult(raw) {
 
 async function loadVtuExams() {
     vtuExamSelect.innerHTML = '<option value="">Loading active exams from VTU...</option>';
+    showKineticLoader("Loading VTU exams...");
     try {
         const resp = await fetch("/api/vtu/exams");
         const data = await resp.json();
@@ -883,7 +1052,65 @@ async function loadVtuExams() {
     } catch (err) {
         vtuExamSelect.innerHTML = '<option value="">Error loading exams</option>';
         showExtractorStatus(`Network error: ${err.message}`, "error");
+    } finally {
+        hideKineticLoader();
     }
+}
+
+const vtuMotionGridWrap = document.getElementById("vtu-motion-grid-wrap");
+const vtuMotionGridEl = document.getElementById("vtu-motion-grid");
+const vtuMotionGridLabel = document.getElementById("vtu-motion-grid-label");
+const MOTION_GRID_FRAMES = [
+    [[1, 1]],
+    [[0, 1], [1, 0], [1, 2], [2, 1]],
+    [[0, 0], [0, 2], [2, 0], [2, 2]],
+    []
+];
+let motionGridCells = [];
+let motionGridTimer = null;
+let motionGridFrameIdx = 0;
+
+if (vtuMotionGridEl) {
+    for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+            const cell = document.createElement("div");
+            cell.className = "motion-grid-cell";
+            cell.dataset.col = String(col);
+            cell.dataset.row = String(row);
+            cell.dataset.active = "false";
+            vtuMotionGridEl.appendChild(cell);
+            motionGridCells.push(cell);
+        }
+    }
+}
+
+function renderMotionGridFrame() {
+    const activeCoords = MOTION_GRID_FRAMES[motionGridFrameIdx % MOTION_GRID_FRAMES.length];
+    motionGridCells.forEach((cell) => {
+        const c = Number(cell.dataset.col);
+        const r = Number(cell.dataset.row);
+        const isActive = activeCoords.some(([fc, fr]) => fc === c && fr === r);
+        cell.dataset.active = isActive ? "true" : "false";
+    });
+    motionGridFrameIdx = (motionGridFrameIdx + 1) % MOTION_GRID_FRAMES.length;
+}
+
+function showKineticLoader(labelText = "Loading CAPTCHA...") {
+    if (!vtuMotionGridWrap) return;
+    if (vtuMotionGridLabel) vtuMotionGridLabel.textContent = labelText;
+    motionGridFrameIdx = 0;
+    renderMotionGridFrame();
+    clearInterval(motionGridTimer);
+    motionGridTimer = setInterval(() => {
+        if (!document.hidden) renderMotionGridFrame();
+    }, 200);
+    vtuMotionGridWrap.classList.remove("hidden");
+}
+
+function hideKineticLoader() {
+    clearInterval(motionGridTimer);
+    motionGridTimer = null;
+    if (vtuMotionGridWrap) vtuMotionGridWrap.classList.add("hidden");
 }
 
 async function loadVtuSession() {
@@ -901,6 +1128,7 @@ async function loadVtuSession() {
     vtuCaptchaPlaceholder.textContent = "Loading CAPTCHA...";
     vtuCaptchaPlaceholder.classList.remove("hidden");
     vtuCaptchaInput.value = "";
+    showKineticLoader("Fetching USN result...");
 
     try {
         const resp = await fetch(`/api/vtu/session?path=${encodeURIComponent(examPath)}`);
@@ -923,6 +1151,8 @@ async function loadVtuSession() {
     } catch (err) {
         vtuCaptchaPlaceholder.textContent = "CAPTCHA error";
         showExtractorStatus(`Failed to load CAPTCHA: ${err.message}`, "error");
+    } finally {
+        hideKineticLoader();
     }
 }
 
@@ -969,6 +1199,7 @@ async function fetchVtuResultDirect() {
     const fetchBtn = document.getElementById("fetch-vtu-btn");
     fetchBtn.disabled = true;
     fetchBtn.textContent = "Fetching...";
+    showKineticLoader("Fetching USN result...");
     showExtractorStatus("Fetching result from results.vtu.ac.in...", "success");
 
     try {
@@ -1013,6 +1244,7 @@ async function fetchVtuResultDirect() {
         showExtractorStatus(`Error fetching result: ${err.message}`, "error");
         await loadVtuSession();
     } finally {
+        hideKineticLoader();
         fetchBtn.disabled = false;
         fetchBtn.textContent = "Fetch Result";
     }
@@ -1081,6 +1313,40 @@ async function openAutoUpdateFailedFlow(mode = "rv") {
 }
 
 const failPopupBackdrop = document.getElementById("fail-popup-backdrop");
+
+function showFailToast(failedCodes = [], failedCount = 0) {
+    const viewport = document.getElementById("toast-viewport");
+    if (!viewport || failedCount <= 0) return;
+
+    const toastEl = document.createElement("div");
+    toastEl.className = "aui-toast";
+    toastEl.setAttribute("role", "status");
+    const codesText = failedCodes.length ? ` (${failedCodes.join(", ")})` : "";
+    toastEl.innerHTML = `
+        <div class="aui-toast-icon" data-slot="toast-icon">&times;</div>
+        <div class="aui-toast-body">
+            <div class="aui-toast-title">${failedCount} Failed Subject${failedCount > 1 ? "s" : ""}</div>
+            <div class="aui-toast-desc">Backlog detected${codesText}. Use RV or Makeup to update your SGPA.</div>
+        </div>
+        <button class="aui-toast-close" type="button" aria-label="Close">&times;</button>
+        <div class="aui-toast-progress"><div class="aui-toast-progress-bar"></div></div>
+    `;
+
+    let dismissed = false;
+    const dismiss = () => {
+        if (dismissed) return;
+        dismissed = true;
+        toastEl.classList.remove("is-open");
+        toastEl.classList.add("is-leaving");
+        setTimeout(() => toastEl.remove(), 220);
+    };
+
+    toastEl.querySelector(".aui-toast-close").addEventListener("click", dismiss);
+    toastEl.querySelector(".aui-toast-progress-bar").addEventListener("animationend", dismiss);
+
+    viewport.appendChild(toastEl);
+    requestAnimationFrame(() => toastEl.classList.add("is-open"));
+}
 
 function showFailPopup(failedCodes = [], failedCount = 0) {
     if (!failPopupBackdrop || failedCount <= 0) return;
@@ -1441,5 +1707,302 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
         if (subjectDrawer.classList.contains("open")) closeSubjectDrawer();
         if (failPopupBackdrop && !failPopupBackdrop.classList.contains("hidden")) closeFailPopup();
+    }
+});
+
+// --- ANIMATE UI STYLE SELECT ENHANCEMENT ---
+function enhanceSelect(selectEl) {
+    if (!selectEl || selectEl.dataset.auiEnhanced === "1") return;
+    selectEl.dataset.auiEnhanced = "1";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "aui-select";
+    selectEl.parentNode.insertBefore(wrapper, selectEl);
+    wrapper.appendChild(selectEl);
+    selectEl.classList.add("aui-select-native");
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "aui-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+
+    const valueSpan = document.createElement("span");
+    valueSpan.className = "aui-select-value";
+    const chevron = document.createElement("span");
+    chevron.className = "aui-select-chevron";
+    chevron.textContent = "▾";
+    trigger.append(valueSpan, chevron);
+
+    const popover = document.createElement("div");
+    popover.className = "aui-select-popover";
+    const listbox = document.createElement("div");
+    listbox.className = "aui-listbox";
+    listbox.setAttribute("role", "listbox");
+    const highlight = document.createElement("div");
+    highlight.className = "aui-highlight";
+    listbox.appendChild(highlight);
+    popover.appendChild(listbox);
+    wrapper.append(trigger, popover);
+
+    let optionEls = [];
+    let focusedIdx = -1;
+
+    function moveHighlight(idx) {
+        if (idx < 0 || idx >= optionEls.length) {
+            highlight.style.opacity = "0";
+            return;
+        }
+        focusedIdx = idx;
+        const optEl = optionEls[idx];
+        highlight.style.height = `${optEl.offsetHeight}px`;
+        highlight.style.transform = `translateY(${optEl.offsetTop}px)`;
+        highlight.style.opacity = "1";
+    }
+
+    function syncOptions() {
+        optionEls.forEach((el) => el.remove());
+        optionEls = [];
+        const opts = Array.from(selectEl.options);
+        const total = opts.length || 1;
+        const stepMs = total > 10 ? 33 * Math.sqrt(10 / total) : 33;
+
+        opts.forEach((opt, i) => {
+            const item = document.createElement("div");
+            item.className = "aui-option";
+            item.setAttribute("role", "option");
+            item.dataset.value = opt.value;
+            item.setAttribute("aria-selected", opt.selected ? "true" : "false");
+            item.style.transitionDelay = `${Math.round(i * stepMs)}ms`;
+
+            const textSpan = document.createElement("span");
+            textSpan.textContent = opt.textContent;
+            const check = document.createElement("span");
+            check.className = "aui-check";
+            check.textContent = "✓";
+            item.append(textSpan, check);
+
+            item.addEventListener("mouseenter", () => moveHighlight(i));
+            item.addEventListener("click", () => selectIndex(i));
+
+            listbox.appendChild(item);
+            optionEls.push(item);
+        });
+
+        const selOpt = selectEl.options[selectEl.selectedIndex];
+        valueSpan.textContent = selOpt ? selOpt.textContent : "Select...";
+    }
+
+    function selectIndex(idx) {
+        const opt = selectEl.options[idx];
+        if (!opt) return;
+        const changed = selectEl.selectedIndex !== idx;
+        selectEl.selectedIndex = idx;
+
+        optionEls.forEach((el, i) => el.setAttribute("aria-selected", i === idx ? "true" : "false"));
+        if (changed) {
+            valueSpan.classList.add("is-changing");
+            setTimeout(() => {
+                valueSpan.textContent = opt.textContent;
+                valueSpan.classList.remove("is-changing");
+            }, 120);
+            selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        setTimeout(() => close(), 140);
+    }
+
+    function open() {
+        document.querySelectorAll(".aui-select.open").forEach((el) => {
+            if (el !== wrapper) el.classList.remove("open");
+        });
+        wrapper.classList.add("open");
+        trigger.setAttribute("aria-expanded", "true");
+        const selIdx = Math.max(0, selectEl.selectedIndex);
+        requestAnimationFrame(() => moveHighlight(selIdx));
+    }
+
+    function close() {
+        wrapper.classList.remove("open");
+        trigger.setAttribute("aria-expanded", "false");
+    }
+
+    trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        wrapper.classList.contains("open") ? close() : open();
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!wrapper.classList.contains("open")) {
+                open();
+                return;
+            }
+            const next = e.key === "ArrowDown"
+                ? Math.min(optionEls.length - 1, focusedIdx + 1)
+                : Math.max(0, focusedIdx - 1);
+            moveHighlight(next);
+            optionEls[next]?.scrollIntoView({ block: "nearest" });
+        } else if (e.key === "Enter" && wrapper.classList.contains("open")) {
+            e.preventDefault();
+            if (focusedIdx >= 0) selectIndex(focusedIdx);
+        } else if (e.key === "Escape" && wrapper.classList.contains("open")) {
+            e.preventDefault();
+            close();
+        }
+    });
+
+    document.addEventListener("click", (e) => {
+        if (!wrapper.contains(e.target)) close();
+    });
+
+    const observer = new MutationObserver(syncOptions);
+    observer.observe(selectEl, { childList: true });
+    selectEl.addEventListener("change", () => {
+        const selOpt = selectEl.options[selectEl.selectedIndex];
+        if (selOpt) valueSpan.textContent = selOpt.textContent;
+        optionEls.forEach((el, i) => el.setAttribute("aria-selected", i === selectEl.selectedIndex ? "true" : "false"));
+    });
+
+    syncOptions();
+}
+
+["stream-select", "semester-select", "vtu-exam-select"].forEach((id) => {
+    enhanceSelect(document.getElementById(id));
+});
+
+// --- SUBJECT DOWNWARD ARROW RADIO GROUP POPOVER ---
+const radioPopover = document.createElement("div");
+radioPopover.className = "radio-popover";
+radioPopover.innerHTML = `
+    <input type="text" class="radio-popover-search" placeholder="Search all VTU subjects..." autocomplete="off" />
+    <div class="radio-group-list" role="radiogroup" aria-label="All VTU Subjects"></div>
+`;
+document.body.appendChild(radioPopover);
+
+const radioSearchInput = radioPopover.querySelector(".radio-popover-search");
+const radioGroupList = radioPopover.querySelector(".radio-group-list");
+const radioHighlight = document.createElement("div");
+radioHighlight.className = "radio-highlight";
+radioGroupList.appendChild(radioHighlight);
+
+let activeRadioRow = null;
+let activeRadioBtn = null;
+let radioItemEls = [];
+let radioFocusedIdx = -1;
+
+function moveRadioHighlight(idx) {
+    if (idx < 0 || idx >= radioItemEls.length) {
+        radioHighlight.style.opacity = "0";
+        return;
+    }
+    radioFocusedIdx = idx;
+    const el = radioItemEls[idx];
+    radioHighlight.style.height = `${el.offsetHeight}px`;
+    radioHighlight.style.transform = `translateY(${el.offsetTop}px)`;
+    radioHighlight.style.opacity = "1";
+}
+
+function closeSubjectRadioPopover() {
+    radioPopover.classList.remove("open");
+    if (activeRadioBtn) activeRadioBtn.setAttribute("aria-expanded", "false");
+    activeRadioRow = null;
+    activeRadioBtn = null;
+}
+
+function renderSubjectRadioItems() {
+    if (!activeRadioRow) return;
+    const query = (radioSearchInput.value || "").trim().toLowerCase();
+    const currentText = activeRadioRow.querySelector(".sub-name").value.trim().toLowerCase();
+
+    const matches = ALL_SUBJECTS_CATALOG.filter(
+        (s) => !query || s.code.toLowerCase().includes(query) || s.name.toLowerCase().includes(query)
+    );
+
+    radioItemEls.forEach((el) => el.remove());
+    radioItemEls = [];
+    radioFocusedIdx = -1;
+    radioHighlight.style.opacity = "0";
+
+    const total = matches.length || 1;
+    const stepMs = total > 10 ? 33 * Math.sqrt(10 / total) : 33;
+
+    matches.forEach((sub, i) => {
+        const fullLabel = `${sub.code} - ${sub.name}`;
+        const isSelected = currentText.startsWith(sub.code.toLowerCase());
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "aui-radio-item";
+        item.setAttribute("role", "radio");
+        item.setAttribute("aria-checked", isSelected ? "true" : "false");
+        item.style.transitionDelay = `${Math.round(i * stepMs)}ms`;
+        item.innerHTML = `
+            <svg class="aui-menu-check" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+            </svg>
+            <span class="aui-radio-text">${fullLabel}</span>
+            <span class="aui-radio-credits">${sub.credits} Cr</span>
+        `;
+
+        item.addEventListener("mouseenter", () => moveRadioHighlight(i));
+        item.addEventListener("click", () => {
+            if (!activeRadioRow) return;
+            radioItemEls.forEach((el) => el.setAttribute("aria-checked", "false"));
+            item.setAttribute("aria-checked", "true");
+
+            const nameInp = activeRadioRow.querySelector(".sub-name");
+            const credInp = activeRadioRow.querySelector(".sub-credits");
+            nameInp.value = fullLabel;
+            credInp.value = sub.credits;
+            activeRadioRow.classList.remove("inferred-row");
+            saveSGPAState();
+            calculateSGPA(true);
+
+            setTimeout(closeSubjectRadioPopover, 250);
+        });
+
+        radioGroupList.appendChild(item);
+        radioItemEls.push(item);
+        if (isSelected) radioFocusedIdx = i;
+    });
+
+    if (radioFocusedIdx >= 0) {
+        requestAnimationFrame(() => moveRadioHighlight(radioFocusedIdx));
+    }
+}
+
+function openSubjectRadioPopover(row, btn) {
+    if (activeRadioBtn === btn && radioPopover.classList.contains("open")) {
+        closeSubjectRadioPopover();
+        return;
+    }
+    if (activeRadioBtn) activeRadioBtn.setAttribute("aria-expanded", "false");
+    activeRadioRow = row;
+    activeRadioBtn = btn;
+    btn.setAttribute("aria-expanded", "true");
+
+    const rect = btn.getBoundingClientRect();
+    const top = Math.min(window.innerHeight - 305, rect.bottom + 6);
+    const left = Math.max(12, Math.min(window.innerWidth - 372, rect.left - 220));
+    radioPopover.style.top = `${top}px`;
+    radioPopover.style.left = `${left}px`;
+
+    const codeMatch = row.querySelector(".sub-name").value.trim().match(/^([A-Z]{2,5}\d{3})/i);
+    radioSearchInput.value = codeMatch ? codeMatch[1].toUpperCase() : "";
+    renderSubjectRadioItems();
+    radioPopover.classList.add("open");
+    radioSearchInput.focus();
+    radioSearchInput.select();
+}
+
+radioSearchInput.addEventListener("input", renderSubjectRadioItems);
+document.addEventListener("click", (e) => {
+    if (radioPopover.classList.contains("open") && !radioPopover.contains(e.target) && e.target !== activeRadioBtn) {
+        closeSubjectRadioPopover();
+    }
+});
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && radioPopover.classList.contains("open")) {
+        closeSubjectRadioPopover();
     }
 });
