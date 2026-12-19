@@ -1030,7 +1030,7 @@ async function loadVtuExams() {
     vtuExamSelect.innerHTML = '<option value="">Loading active exams from VTU...</option>';
     showKineticLoader("Loading VTU exams...");
     try {
-        const resp = await fetch("/api/vtu/exams");
+        const resp = await fetch(`/api/vtu/exams?t=${Date.now()}`, { cache: "no-store" });
         const data = await resp.json();
         if (!data.ok || !data.exams || !data.exams.length) {
             vtuExamSelect.innerHTML = '<option value="">Failed to load exams</option>';
