@@ -771,8 +771,42 @@ document.getElementById("calc-sgpa").addEventListener("click", () => {
     }
 });
 
-// --- VTU RESULTS EXTRACTOR & DIRECT FETCHER ---
+// --- VTU RESULTS EXTRACTOR & DIRECT FETCHER (Animate UI Dialog) ---
+const vtuDialogBackdrop = document.getElementById("vtu-dialog-backdrop");
 const extractorBox = document.getElementById("vtu-extractor");
+
+function openVtuDialog() {
+    if (!vtuDialogBackdrop) return;
+    vtuDialogBackdrop.classList.remove("hidden", "closing");
+    requestAnimationFrame(() => {
+        vtuDialogBackdrop.classList.add("open");
+    });
+    if (!examsLoaded) loadVtuExams();
+    vtuUsnInput.focus();
+}
+
+function closeVtuDialog() {
+    if (!vtuDialogBackdrop || vtuDialogBackdrop.classList.contains("hidden")) return;
+    vtuDialogBackdrop.classList.remove("open");
+    vtuDialogBackdrop.classList.add("closing");
+    setTimeout(() => {
+        vtuDialogBackdrop.classList.add("hidden");
+        vtuDialogBackdrop.classList.remove("closing");
+    }, 200);
+}
+
+document.getElementById("toggle-extractor").addEventListener("click", () => {
+    if (vtuDialogBackdrop && !vtuDialogBackdrop.classList.contains("hidden")) {
+        closeVtuDialog();
+    } else {
+        openVtuDialog();
+    }
+});
+
+document.getElementById("close-extractor").addEventListener("click", closeVtuDialog);
+vtuDialogBackdrop?.addEventListener("click", (e) => {
+    if (e.target === vtuDialogBackdrop) closeVtuDialog();
+});
 const vtuRawInput = document.getElementById("vtu-raw-input");
 const extractorStatus = document.getElementById("extractor-status");
 const vtuExamSelect = document.getElementById("vtu-exam-select");
@@ -1262,8 +1296,7 @@ vtuCaptchaInput.addEventListener("keydown", (e) => {
 });
 
 async function openAutoUpdateFailedFlow(mode = "rv") {
-    extractorBox.classList.remove("hidden");
-    extractorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    openVtuDialog();
 
     if (!examsLoaded) await loadVtuExams();
     if (vtuMergeCheckbox) vtuMergeCheckbox.checked = true;
@@ -1705,6 +1738,7 @@ document.querySelectorAll("#drawer-filters .filter-chip").forEach((chip) => {
 
 document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+        if (vtuDialogBackdrop && !vtuDialogBackdrop.classList.contains("hidden")) closeVtuDialog();
         if (subjectDrawer.classList.contains("open")) closeSubjectDrawer();
         if (failPopupBackdrop && !failPopupBackdrop.classList.contains("hidden")) closeFailPopup();
     }
